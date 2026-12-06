@@ -1,0 +1,103 @@
+/* DOING state: a task you are actively working on.
+ *
+ * It stays in the to-do list (it is not done), but the row is stamped like an
+ * active P5 mission: a red bookmark bar down the left edge, a diagonal hazard
+ * tint across the row, and a DOING tag on the meta line. Everything is built
+ * from the panel's own tokens, so it follows the light/dark paper automatically.
+ */
+
+.dtl-itemDoing > .dtl-row {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--dtl-red) 14%, transparent) 0 7px,
+    transparent 7px 15px
+  );
+}
+
+/* The hover bookmark bar becomes permanent while a task is in progress. */
+.dtl-itemDoing > .dtl-row::before {
+  top: 2px;
+  bottom: 2px;
+  width: 4px;
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.dtl-itemDoing > .dtl-row:hover {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--dtl-red) 20%, transparent) 0 7px,
+    transparent 7px 15px
+  );
+}
+
+.dtl-itemDoing .dtl-title {
+  font-weight: 700;
+  color: var(--dtl-ink);
+}
+
+/* The tag itself: a small skewed red plate, the way P5 labels an active mission. */
+.dtl-doingTag {
+  display: inline-block;
+  padding: 1px 5px;
+  font-family: var(--dtl-display);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  line-height: 1.35;
+  color: var(--dtl-on-red);
+  background: var(--dtl-red);
+  transform: skewX(-9deg);
+}
+
+.dtl-doingTag > span {
+  display: inline-block;
+  transform: skewX(9deg);
+}
+
+/* The meta line carries the tag, so it becomes a wrapping flex row. Its red
+   '▸' prefix (from .dtl-sub) stays as the first item. */
+.dtl-subCombo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+/* The action that toggles the state: red while the task is in progress. */
+.dtl-actionDoing { color: color-mix(in srgb, var(--dtl-red) 62%, var(--dtl-dim)); }
+
+.dtl-actionDoingOn {
+  color: var(--dtl-on-red);
+  background: var(--dtl-red);
+  border-color: var(--dtl-ink);
+}
+
+.dtl-actionDoingOn:hover {
+  background: var(--dtl-red-deep);
+}
+
+/* While folded, a quiet red pulse is the only sign that work is in flight. */
+.dtl-doingDot {
+  display: block;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin: 0 2px;
+  background: var(--dtl-red);
+  border: 1.5px solid var(--dtl-paper);
+  animation: dtl-doing-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes dtl-doing-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.72);
+  }
+}

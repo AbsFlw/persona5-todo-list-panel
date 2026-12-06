@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Todo List">
+  <rect width="64" height="64" rx="12" fill="#0B0B0F"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="9.5" fill="none" stroke="#F6F2E7" stroke-width="2.5" opacity="0.5"/>
+  <path d="M12.5 16h18l-4 32h-18z" fill="#E60012"/>
+  <path d="m13.5 30.5 5 5.2 8.5-12.2" fill="none" stroke="#F6F2E7" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g stroke="#F6F2E7" stroke-width="4.5" stroke-linecap="round">
+    <path d="M38 21h18"/>
+    <path d="M38 32h18"/>
+    <path d="M38 43h11"/>
+  </g>
+</svg>

@@ -1,0 +1,12 @@
+# Build output
+build/
+dist/
+
+# macOS noise
+.DS_Store
+._*
+
+# Editor / tooling
+.vscode/
+.idea/
+*.swp

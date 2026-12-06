@@ -1,0 +1,83 @@
+/* Standalone shell: the window itself is the card, so the page is a
+   transparent stage that only hosts the panel and the room for its hard
+   offset shadows. style.css stays untouched (it is the plugin stylesheet);
+   everything here only adapts layout to a panel-sized window. */
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  /* The surface probe reads this token, exactly like the plugin does inside
+     the harness: a light label means dark paper, a dark label light paper. */
+  --dsw-alias-label-primary: #ffffff;
+  color: #f6f2e7;
+}
+
+@media (prefers-color-scheme: light) {
+  html,
+  body {
+    --dsw-alias-label-primary: #000000;
+    color: #14141a;
+  }
+}
+
+#root {
+  width: 100%;
+  height: 100%;
+}
+
+/* The card is no longer fixed to a harness viewport; it sits at the window
+   origin and is measured by the native side to size the panel around it. */
+.dtl-card,
+.dtl-card.dtl-collapsed {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  /* A stable width: viewport units would chase the window the panel resizes. */
+  width: 384px;
+  max-width: 384px;
+  max-height: 720px;
+}
+
+/* The collapsed chip is content sized, like the plugin's folded state. */
+.dtl-card.dtl-collapsed {
+  width: auto;
+  max-height: none;
+}
+
+/* Pin toggle: the same icon button, filled red while the panel floats above
+   every other app. */
+.dtl-iconButton.dtl-iconOn {
+  color: var(--dtl-on-red);
+  background: var(--dtl-red);
+  border-color: var(--dtl-paper);
+}
+
+.dtl-iconButton.dtl-iconOn:hover {
+  background: var(--dtl-red-deep);
+}
+
+/* Keep the chrome from feeling like a web page: no text selection in the
+   frame, and no scrollbars on the transparent stage. */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.dtl-input,
+.dtl-title,
+.dtl-doneTitle,
+.dtl-sub {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+::-webkit-scrollbar:horizontal {
+  display: none;
+}

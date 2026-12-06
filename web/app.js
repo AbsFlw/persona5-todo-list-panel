@@ -1,0 +1,1741 @@
+/**
+ * Standalone Todo List panel.
+ *
+ * This is the harness plugin's floating card, lifted out of the DeepSeek
+ * Harness shell and hosted in its own native window. The task model, the
+ * Persona 5 styling (style.css is the plugin stylesheet verbatim) and every
+ * interaction are the plugin's; only the three host services it used to
+ * consume are replaced by a native bridge:
+ *
+ *   - persistence: the Harness Host half's JSON route  -> ~/Library/.../state.json
+ *   - placement:   CSS offsets inside a web page        -> the real window origin
+ *   - theming:     the Harness surface probe            -> the system appearance
+ *
+ * The window is sized to the card, so the page is a transparent stage and the
+ * panel's hard offset shadows are drawn by CSS inside the window bounds.
+ */
+(function () {
+  'use strict'
+
+  var React = window.React
+  var ReactDOM = window.ReactDOM
+  var h = React.createElement
+
+  /** Room the card's two hard offset shadows need inside the window. */
+  var SHADOW_PAD = 14
+  /** Debounce before a document change is written. */
+  var SAVE_DELAY = 300
+
+  var EN = {
+    title: 'Todo List',
+    summary: '{pending} open · {done} completed',
+    addPlaceholder: 'Add a task, then press Enter',
+    add: 'Add',
+    todoHeading: 'To do',
+    completedHeading: 'Completed',
+    emptyTodo: 'No open tasks. Add one above to get started.',
+    emptyCompleted: 'Completed tasks and subtasks move here.',
+    clearCompleted: 'Clear completed',
+    complete: 'Mark as completed',
+    restore: 'Move back to to-do',
+    addSubtask: 'Add subtask',
+    subtaskPlaceholder: 'Subtask title',
+    delete: 'Delete',
+    cancel: 'Cancel',
+    renameHint: 'Double-click to rename',
+    rename: 'Rename',
+    childCount: '{n} subtasks',
+    deleted: 'Deleted “{title}”',
+    undo: 'Undo',
+    saveError: 'Changes could not be saved',
+    loading: 'Loading…',
+    collapse: 'Collapse',
+    expand: 'Expand',
+    dragHint: 'Drag to move',
+    resetPosition: 'Recenter on screen',
+    childOne: '1 subtask',
+    collapseSubtasks: 'Collapse subtasks',
+    expandSubtasks: 'Expand subtasks',
+    collapsedSubtasks: 'Collapsed',
+    childCountCollapsed: '{count} · {state}',
+    cleared: 'Cleared {n} completed',
+    doingTag: 'DOING',
+    markDoing: 'Mark as in progress',
+    clearDoing: 'Clear in-progress mark',
+    summaryDoing: '{pending} open · {doing} doing · {done} completed',
+    loadError: 'Could not load the todo list',
+    retry: 'Retry',
+    pinOn: 'Always on top',
+    pinOff: 'Stop floating above other apps',
+  }
+
+  var ZH = {
+    title: '待办清单',
+    summary: '{pending} 项待办 · {done} 项已完成',
+    addPlaceholder: '添加一项待办，按 Enter 保存',
+    add: '添加',
+    todoHeading: '待办',
+    completedHeading: '已完成',
+    emptyTodo: '暂无待办，在上方添加一项吧。',
+    emptyCompleted: '完成的任务或子任务会移动到此处。',
+    clearCompleted: '清除已完成',
+    complete: '标记为完成',
+    restore: '移回待办',
+    addSubtask: '添加子任务',
+    subtaskPlaceholder: '子任务名称',
+    delete: '删除',
+    cancel: '取消',
+    renameHint: '双击可重命名',
+    rename: '重命名',
+    childCount: '{n} 个子任务',
+    deleted: '已删除「{title}」',
+    undo: '撤销',
+    saveError: '修改未能保存',
+    loading: '加载中…',
+    collapse: '收起',
+    expand: '展开',
+    dragHint: '拖动可移动',
+    resetPosition: '回到屏幕中央',
+    childOne: '1 个子任务',
+    collapseSubtasks: '收起子任务',
+    expandSubtasks: '展开子任务',
+    collapsedSubtasks: '已收起',
+    childCountCollapsed: '{count} · {state}',
+    cleared: '已清除 {n} 项已完成',
+    doingTag: '进行中',
+    markDoing: '标记为进行中',
+    clearDoing: '取消进行中',
+    summaryDoing: '{pending} 项待办 · {doing} 项进行中 · {done} 项已完成',
+    loadError: '待办清单加载失败',
+    retry: '重试',
+    pinOn: '置顶：悬浮在所有 App 之上',
+    pinOff: '取消置顶',
+  }
+
+  /**
+   * Pick a dictionary string and fill its placeholders.
+   * @param {string} lang
+   * @param {string} key
+   * @param {Record<string, unknown>} [params]
+   * @returns {string}
+   */
+  function translateFor(lang, key, params) {
+    var dict = lang === 'en' ? EN : ZH
+    var text = dict[key] !== undefined ? dict[key] : ZH[key] !== undefined ? ZH[key] : key
+    if (params !== undefined) {
+      for (var name in params) {
+        if (Object.prototype.hasOwnProperty.call(params, name)) {
+          text = text.split('{' + name + '}').join(String(params[name]))
+        }
+      }
+    }
+    return text
+  }
+
+  // ---------------------------------------------------------------- bridge --
+
+  /** The WebKit message handler injected by the native shell, when present. */
+  var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.todo
+
+  /**
+   * Native services the panel needs. Without a native shell (opening
+   * index.html in a browser) storage falls back to localStorage and window
+   * operations become no-ops, so the UI stays inspectable during design work.
+   */
+  function makeBridge() {
+    if (handler) {
+      var post = function (payload) { handler.postMessage(payload) }
+      return {
+        native: true,
+        load: function () { post({ type: 'load' }) },
+        save: function (state) { post({ type: 'save', state: state }) },
+        resize: function (width, height) { post({ type: 'resize', width: width, height: height }) },
+        dragBegin: function (x, y) { post({ type: 'dragBegin', x: x, y: y }) },
+        dragMove: function (x, y) { post({ type: 'dragMove', x: x, y: y }) },
+        dragEnd: function () { post({ type: 'dragEnd' }) },
+        togglePin: function () { post({ type: 'togglePin' }) },
+        recenter: function () { post({ type: 'recenter' }) },
+        collapsed: function (value) { post({ type: 'collapsed', value: value }) },
+        showMenu: function () { post({ type: 'showMenu' }) },
+        ready: function () { post({ type: 'ready' }) },
+      }
+    }
+    var KEY = 'todo-list.state'
+    return {
+      native: false,
+      load: function () {
+        var text = window.localStorage.getItem(KEY)
+        window.setTimeout(function () {
+          window.__todo._deliverState(text === null ? null : JSON.parse(text))
+        }, 0)
+      },
+      save: function (state) { window.localStorage.setItem(KEY, JSON.stringify(state)) },
+      resize: function () {},
+      dragBegin: function () {},
+      dragMove: function () {},
+      dragEnd: function () {},
+      togglePin: function () {
+        window.__todo.apply({ pinned: !window.__todo.config.pinned })
+      },
+      recenter: function () {},
+      collapsed: function () {},
+      showMenu: function () {},
+      ready: function () {},
+    }
+  }
+
+  /**
+   * The page-side half of the native bridge: native pushes configuration and
+   * documents in, the panel pushes intents out.
+   */
+  var native = {
+    config: { theme: 'auto', pinned: true, lang: 'zh' },
+    _config: new Set(),
+    _state: new Set(),
+    _saveError: new Set(),
+
+    /** Merge a configuration patch sent by the native shell. */
+    apply: function (patch) {
+      if (patch === null || typeof patch !== 'object') return
+      for (var key in patch) {
+        if (Object.prototype.hasOwnProperty.call(patch, key)) this.config[key] = patch[key]
+      }
+      var snapshot = this.config
+      this._config.forEach(function (listener) { listener(snapshot) })
+    },
+
+    /** Subscribe to configuration changes; fires once immediately. */
+    onConfig: function (listener) {
+      this._config.add(listener)
+      listener(this.config)
+      var set = this._config
+      return function () { set.delete(listener) }
+    },
+
+    /** Subscribe to documents pushed by the native shell. */
+    onState: function (listener) {
+      this._state.add(listener)
+      var set = this._state
+      return function () { set.delete(listener) }
+    },
+
+    /** Subscribe to failed writes, so the panel can offer a retry. */
+    onSaveError: function (listener) {
+      this._saveError.add(listener)
+      var set = this._saveError
+      return function () { set.delete(listener) }
+    },
+
+    /** @param {unknown} value document pushed by native, null when absent. */
+    _deliverState: function (value) {
+      this._state.forEach(function (listener) { listener(value) })
+    },
+
+    _deliverSaveError: function () {
+      this._saveError.forEach(function (listener) { listener() })
+    },
+  }
+  window.__todo = native
+
+  var bridge = makeBridge()
+
+  // ------------------------------------------------------------ task model --
+  // Unchanged from the plugin: same id scheme, same normalization rules and
+  // the same undo-friendly tree operations.
+
+  var sequence = 0
+  /** @returns {string} a fresh node id. */
+  function makeId() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+    sequence += 1
+    return 'task-' + Date.now().toString(36) + '-' + sequence
+  }
+
+  /**
+   * @param {string} title
+   * @returns {{id: string, title: string, children: any[], collapsed: boolean, doing: boolean}}
+   */
+  function makeNode(title) {
+    return { id: makeId(), title: title, children: [], collapsed: false, doing: false }
+  }
+
+  /** @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean}} */
+  function emptyDocument() {
+    return { version: 2, tasks: [], completed: [], collapsed: false }
+  }
+
+  /** @param {unknown} value @returns {{id: string, title: string, children: any[], collapsed: boolean} | null} */
+  function normalizeNode(value) {
+    if (typeof value !== 'object' || value === null) return null
+    var node = value
+    if (typeof node.id !== 'string' || typeof node.title !== 'string') return null
+    var children = Array.isArray(node.children) ? node.children.map(normalizeNode).filter(Boolean) : []
+    // Older documents predate per-task collapse, so only an explicit `true` folds a task.
+    // The same holds for the DOING mark, which is a later addition still.
+    return {
+      id: node.id,
+      title: node.title,
+      children: children,
+      collapsed: node.collapsed === true,
+      doing: node.doing === true,
+    }
+  }
+
+  /** @param {unknown} value @returns {object | null} */
+  function normalizeEntry(value) {
+    if (typeof value !== 'object' || value === null) return null
+    var entry = value
+    var task = normalizeNode(entry.task)
+    if (task === null) return null
+    return {
+      task: task,
+      parentId: typeof entry.parentId === 'string' ? entry.parentId : null,
+      index: typeof entry.index === 'number' && Number.isInteger(entry.index) && entry.index >= 0 ? entry.index : 0,
+      path: Array.isArray(entry.path) ? entry.path.filter(function (part) { return typeof part === 'string' }) : [],
+      at: typeof entry.at === 'number' ? entry.at : Date.now(),
+    }
+  }
+
+  /**
+   * Accept the pre-floating v1 document too, so importing an older file still
+   * keeps its tasks.
+   * @param {unknown} value
+   */
+  function normalizeState(value) {
+    var source = typeof value === 'object' && value !== null ? value : {}
+    return {
+      version: 2,
+      tasks: Array.isArray(source.tasks) ? source.tasks.map(normalizeNode).filter(Boolean) : [],
+      completed: Array.isArray(source.completed) ? source.completed.map(normalizeEntry).filter(Boolean) : [],
+      collapsed: source.collapsed === true,
+    }
+  }
+
+  /** @param {EventTarget | null} target @returns {boolean} whether a pointer gesture belongs to a control. */
+  function isInteractive(target) {
+    if (target === null || typeof target !== 'object' || typeof target.closest !== 'function') return false
+    return target.closest('button, input, textarea, select, a, label, [contenteditable="true"]') !== null
+  }
+
+  /** @param {any[]} nodes @returns {number} */
+  function countNodes(nodes) {
+    var total = 0
+    for (var i = 0; i < nodes.length; i += 1) total += 1 + countNodes(nodes[i].children)
+    return total
+  }
+
+  /** @param {any[]} nodes @returns {number} tasks marked as in progress, at any depth. */
+  function countDoing(nodes) {
+    var total = 0
+    for (var i = 0; i < nodes.length; i += 1) {
+      if (nodes[i].doing === true) total += 1
+      total += countDoing(nodes[i].children)
+    }
+    return total
+  }
+
+  /** @param {number} n @returns {string} a subtask count with a real singular form. */
+  function childCountLabel(t, n) {
+    return n === 1 ? t('childOne') : t('childCount', { n: n })
+  }
+
+  /**
+   * Find one node and its ancestor trail.
+   * @param {any[]} nodes
+   * @param {string} id
+   */
+  function findNode(nodes, id, trail) {
+    var path = trail === undefined ? [] : trail
+    for (var i = 0; i < nodes.length; i += 1) {
+      var node = nodes[i]
+      if (node.id === id) return { node: node, trail: path }
+      if (node.children.length > 0) {
+        var found = findNode(node.children, id, path.concat(node))
+        if (found !== null) return found
+      }
+    }
+    return null
+  }
+
+  /**
+   * Replace one node through a functional updater, returning the same tree
+   * reference when the node is absent.
+   * @param {any[]} nodes
+   * @param {string} id
+   * @param {(node: any) => any} update
+   * @returns {any[]}
+   */
+  function replaceNode(nodes, id, update) {
+    var changed = false
+    var next = nodes.map(function (node) {
+      if (node.id === id) {
+        changed = true
+        return update(node)
+      }
+      if (node.children.length === 0) return node
+      var children = replaceNode(node.children, id, update)
+      if (children === node.children) return node
+      changed = true
+      return { ...node, children: children }
+    })
+    return changed ? next : nodes
+  }
+
+  /**
+   * Set one node's disclosure state, keeping the tree reference when nothing
+   * changes so no redundant save is scheduled.
+   * @param {any[]} nodes
+   * @param {string} id
+   * @param {boolean} collapsed
+   * @returns {any[]}
+   */
+  function setNodeCollapsed(nodes, id, collapsed) {
+    var found = findNode(nodes, id)
+    if (found === null || found.node.collapsed === collapsed) return nodes
+    return replaceNode(nodes, id, function (node) { return { ...node, collapsed: collapsed } })
+  }
+
+  /**
+   * Unfold every ancestor of one node so the node itself is visible; a node
+   * keeps its own disclosure state.
+   * @param {any[]} nodes
+   * @param {string} id
+   * @returns {any[]}
+   */
+  function revealAncestors(nodes, id) {
+    var found = findNode(nodes, id)
+    if (found === null) return nodes
+    var next = nodes
+    for (var i = 0; i < found.trail.length; i += 1) next = setNodeCollapsed(next, found.trail[i].id, false)
+    return next
+  }
+
+  /**
+   * Detach one node from the tree.
+   * @param {any[]} nodes
+   * @param {string} id
+   */
+  function extractNode(nodes, id, parentId) {
+    var owner = parentId === undefined ? null : parentId
+    var index = -1
+    for (var i = 0; i < nodes.length; i += 1) {
+      if (nodes[i].id === id) { index = i; break }
+    }
+    if (index >= 0) {
+      return {
+        nodes: nodes.slice(0, index).concat(nodes.slice(index + 1)),
+        node: nodes[index],
+        parentId: owner,
+        index: index,
+      }
+    }
+    for (var position = 0; position < nodes.length; position += 1) {
+      var node = nodes[position]
+      if (node.children.length === 0) continue
+      var result = extractNode(node.children, id, node.id)
+      if (result.node === null) continue
+      var next = nodes.slice()
+      next[position] = { ...node, children: result.nodes }
+      return { nodes: next, node: result.node, parentId: result.parentId, index: result.index }
+    }
+    return { nodes: nodes, node: null, parentId: null, index: -1 }
+  }
+
+  /**
+   * Insert a node under a parent, or at the root when the parent is gone.
+   * @param {any[]} nodes
+   * @param {string | null} parentId
+   * @param {number} index
+   * @param {any} node
+   * @returns {any[]}
+   */
+  function insertNode(nodes, parentId, index, node) {
+    if (parentId === null) {
+      var next = nodes.slice()
+      var at = Math.max(0, Math.min(index, next.length))
+      next.splice(at, 0, node)
+      return next
+    }
+    var inserted = false
+    var updated = replaceNode(nodes, parentId, function (parent) {
+      inserted = true
+      var children = parent.children.slice()
+      var position = Math.max(0, Math.min(index, children.length))
+      children.splice(position, 0, node)
+      return { ...parent, children: children }
+    })
+    return inserted ? updated : insertNode(nodes, null, nodes.length, node)
+  }
+
+  /**
+   * Move a task into the completed area.
+   * @param {{tasks: any[], completed: any[]}} state
+   * @param {string} id
+   */
+  function completeTask(state, id) {
+    var found = findNode(state.tasks, id)
+    if (found === null) return state
+    var extracted = extractNode(state.tasks, id)
+    if (extracted.node === null) return state
+    var parent = found.trail.length > 0 ? found.trail[found.trail.length - 1] : null
+    return {
+      tasks: extracted.nodes,
+      completed: [
+        {
+          // Completing clears the in-progress mark: the archived copy is done.
+          task: { ...extracted.node, doing: false },
+          parentId: parent === null ? null : parent.id,
+          index: extracted.index,
+          path: found.trail.map(function (node) { return node.title }),
+          at: Date.now(),
+        },
+      ].concat(state.completed),
+    }
+  }
+
+  /**
+   * Put a completed task back where it came from.
+   * @param {{tasks: any[], completed: any[]}} state
+   * @param {string} id
+   */
+  function restoreTask(state, id) {
+    var entry = null
+    for (var i = 0; i < state.completed.length; i += 1) {
+      if (state.completed[i].task.id === id) { entry = state.completed[i]; break }
+    }
+    if (entry === null) return state
+    var parentExists = entry.parentId !== null && findNode(state.tasks, entry.parentId) !== null
+    var parentId = parentExists ? entry.parentId : null
+    var inserted = insertNode(state.tasks, parentId, entry.index, entry.task)
+    if (inserted === state.tasks) return state
+    // Reveal the restored task where it lands instead of hiding it under a folded ancestor.
+    var tasks = parentId === null ? inserted : revealAncestors(inserted, entry.task.id)
+    return { tasks: tasks, completed: state.completed.filter(function (item) { return item !== entry }) }
+  }
+
+  // ---------------------------------------------------------------- glyphs --
+
+  /** @param {number} size @returns {import('react').ReactElement} bold phantom check. */
+  function MarkGlyph(props) {
+    var size = props.size === undefined ? 18 : props.size
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 3.2,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'm4 12.6 5.4 5.4L20 6.4' }),
+    )
+  }
+
+  /** @param {{size?: number}} props @returns {import('react').ReactElement} */
+  function CheckGlyph(props) {
+    var size = props.size === undefined ? 11 : props.size
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 12 12',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.9,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'm2.2 6.4 2.4 2.4 5-5.2' }),
+    )
+  }
+
+  /** @param {{size?: number}} props @returns {import('react').ReactElement} */
+  function PlusGlyph(props) {
+    var size = props.size === undefined ? 14 : props.size
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 14 14',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.6,
+        strokeLinecap: 'round',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'M7 2.5v9' }),
+      h('path', { d: 'M2.5 7h9' }),
+    )
+  }
+
+  /** @param {{size?: number}} props @returns {import('react').ReactElement} */
+  function CloseGlyph(props) {
+    var size = props.size === undefined ? 12 : props.size
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 12 12',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.6,
+        strokeLinecap: 'round',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'm3 3 6 6' }),
+      h('path', { d: 'm9 3-6 6' }),
+    )
+  }
+
+  /** @param {{size?: number}} props @returns {import('react').ReactElement} */
+  function ChevronGlyph(props) {
+    var size = props.size === undefined ? 12 : props.size
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 12 12',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.7,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'm2.5 4.5 3.5 3.5 3.5-3.5' }),
+    )
+  }
+
+  /** @param {{size?: number}} props @returns {import('react').ReactElement} six-dot drag grip. */
+  function GripGlyph(props) {
+    var size = props.size === undefined ? 14 : props.size
+    var dots = []
+    var rows = [6, 12, 18]
+    var columns = [9, 15]
+    for (var r = 0; r < rows.length; r += 1) {
+      for (var c = 0; c < columns.length; c += 1) {
+        dots.push(h('circle', { key: columns[c] + '-' + rows[r], cx: columns[c], cy: rows[r], r: 1.5 }))
+      }
+    }
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'currentColor',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      dots,
+    )
+  }
+
+  /** @param {{size?: number}} props @returns {import('react').ReactElement} */
+  function PencilGlyph(props) {
+    var size = props.size === undefined ? 13 : props.size
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.5,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'M11.2 2.3 13.7 4.8 5.6 12.9H3.1v-2.5z' }),
+      h('path', { d: 'm9.8 3.7 2.5 2.5' }),
+    )
+  }
+
+  /** @param {{size?: number}} props @returns {import('react').ReactElement} */
+  function ResetGlyph(props) {
+    var size = props.size === undefined ? 14 : props.size
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.5,
+        strokeLinecap: 'round',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'M2.8 8.2a5.2 5.2 0 1 1 1.7 3.8' }),
+      h('path', { d: 'M2.8 4.6v3.6h3.6' }),
+    )
+  }
+
+  /** @param {{size?: number}} props @returns {import('react').ReactElement} play mark, for the DOING state. */
+  function DoingGlyph(props) {
+    var size = props.size === undefined ? 13 : props.size
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 16 16',
+        fill: 'currentColor',
+        stroke: 'none',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'M5.2 3.1 12.6 8l-7.4 4.9z' }),
+    )
+  }
+
+  /** @param {{size?: number}} props @returns {import('react').ReactElement} pushpin, for always-on-top. */
+  function PinGlyph(props) {
+    var size = props.size === undefined ? 14 : props.size
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.5,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'M4.6 2.6h6.8' }),
+      h('path', { d: 'M6.2 2.6v4.3L3.9 10h8.2L9.8 6.9V2.6' }),
+      h('path', { d: 'M8 10v3.4' }),
+    )
+  }
+
+  // ----------------------------------------------------------- inline parts --
+
+  /** Inline composer used both for a new subtask and for renaming a task. */
+  function InlineAdd(props) {
+    var valueState = React.useState('')
+    var value = valueState[0]
+    var setValue = valueState[1]
+    var inputRef = React.useRef(null)
+    React.useEffect(function () {
+      if (inputRef.current !== null) inputRef.current.focus()
+    }, [])
+    var submit = function () {
+      var title = value.trim()
+      if (title === '') return
+      props.onSubmit(title)
+      setValue('')
+    }
+    return h(
+      'div',
+      { className: props.nested ? 'dtl-inlineAdd dtl-inlineAddNested' : 'dtl-inlineAdd' },
+      h('input', {
+        ref: inputRef,
+        className: 'dtl-input dtl-inputSmall',
+        value: value,
+        placeholder: props.placeholder,
+        'aria-label': props.placeholder,
+        onChange: function (event) { setValue(event.target.value) },
+        onKeyDown: function (event) {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            submit()
+          } else if (event.key === 'Escape') {
+            event.preventDefault()
+            props.onCancel()
+          }
+        },
+      }),
+      h(
+        'button',
+        { type: 'button', className: 'dtl-smallButton', disabled: value.trim() === '', onClick: submit },
+        h('span', null, props.submitLabel),
+      ),
+      h('button', { type: 'button', className: 'dtl-ghostButton', onClick: props.onCancel }, props.cancelLabel),
+    )
+  }
+
+  /** Inline title editor: Enter or blur saves, Escape restores the old title. */
+  function TitleEditor(props) {
+    var valueState = React.useState(props.initial)
+    var value = valueState[0]
+    var setValue = valueState[1]
+    var inputRef = React.useRef(null)
+    var settled = React.useRef(false)
+    React.useEffect(function () {
+      var input = inputRef.current
+      if (input !== null) {
+        input.focus()
+        input.select()
+      }
+    }, [])
+    var finish = function (save) {
+      if (settled.current) return
+      settled.current = true
+      var title = value.trim()
+      if (save && title !== '' && title !== props.initial) props.onCommit(title)
+      else props.onCancel()
+    }
+    return h(
+      'div',
+      { className: 'dtl-inlineAdd dtl-inlineEdit' },
+      h('input', {
+        ref: inputRef,
+        className: 'dtl-input dtl-inputSmall',
+        value: value,
+        'aria-label': props.label,
+        onChange: function (event) { setValue(event.target.value) },
+        onKeyDown: function (event) {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            finish(true)
+          } else if (event.key === 'Escape') {
+            event.preventDefault()
+            finish(false)
+          }
+        },
+        onBlur: function () { finish(true) },
+      }),
+    )
+  }
+
+  /** One pending task and, recursively, its children. */
+  function TaskTree(props) {
+    var nodes = props.nodes
+    var depth = props.depth
+    var t = props.t
+    var shared = props.shared
+    // A nested level always keeps the disclosure column so every level steps
+    // in by the same amount; only a flat top level may drop it and use the
+    // full row width.
+    var reserve = depth > 0 || nodes.some(function (node) { return node.children.length > 0 })
+    return h(
+      'ul',
+      { id: props.id, role: 'list', className: depth === 0 ? 'dtl-list' : 'dtl-children' },
+      nodes.map(function (node) {
+        var hasChildren = node.children.length > 0
+        var folded = hasChildren && node.collapsed === true
+        var doing = node.doing === true
+        var childrenId = 'dtl-children-' + node.id
+        var rowClass = ['dtl-item', folded ? 'dtl-itemCollapsed' : '', doing ? 'dtl-itemDoing' : '']
+          .filter(Boolean).join(' ')
+        var childMeta = hasChildren
+          ? folded
+            ? t('childCountCollapsed', {
+                count: childCountLabel(t, countNodes(node.children)),
+                state: t('collapsedSubtasks'),
+              })
+            : childCountLabel(t, countNodes(node.children))
+          : null
+        return h(
+          'li',
+          { key: node.id, className: rowClass },
+          h(
+            'div',
+            { className: 'dtl-row' },
+            reserve
+              ? hasChildren
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dtl-disclosure',
+                      'aria-expanded': !folded,
+                      // Only reference the subtree while it is rendered.
+                      'aria-controls': folded ? undefined : childrenId,
+                      'aria-label': folded ? t('expandSubtasks') : t('collapseSubtasks'),
+                      title: folded ? t('expandSubtasks') : t('collapseSubtasks'),
+                      onClick: function () { shared.onToggleCollapsed(node.id) },
+                    },
+                    h('span', { className: 'dtl-disclosureGlyph' }, h(ChevronGlyph, { size: 11 })),
+                  )
+                : h('span', { className: 'dtl-disclosureSlot', 'aria-hidden': true })
+              : null,
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dtl-check',
+                role: 'checkbox',
+                'aria-checked': false,
+                'aria-label': t('complete') + ': ' + node.title,
+                title: t('complete'),
+                onClick: function () { shared.onComplete(node.id) },
+              },
+              h('span', { className: 'dtl-checkGlyph' }, h(CheckGlyph, { size: 11 })),
+            ),
+            h(
+              'div',
+              { className: 'dtl-bodyCol' },
+              shared.editingId === node.id
+                ? h(TitleEditor, {
+                    initial: node.title,
+                    label: t('renameHint'),
+                    onCommit: function (title) { shared.onRename(node.id, title) },
+                    onCancel: shared.onCancelEdit,
+                  })
+                : h(
+                    'span',
+                    {
+                      className: 'dtl-title',
+                      title: t('renameHint'),
+                      onDoubleClick: function () { shared.onStartEdit(node.id) },
+                    },
+                    node.title,
+                  ),
+              doing || childMeta !== null
+                ? h(
+                    'span',
+                    { className: doing ? 'dtl-sub dtl-subCombo' : 'dtl-sub' },
+                    doing
+                      ? h('span', { className: 'dtl-doingTag' }, h('span', null, t('doingTag')))
+                      : null,
+                    doing && childMeta !== null ? h('span', { 'aria-hidden': true }, '·') : null,
+                    childMeta !== null ? h('span', null, childMeta) : null,
+                  )
+                : null,
+            ),
+            h(
+              'div',
+              { className: 'dtl-actions' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: doing
+                    ? 'dtl-action dtl-actionDoing dtl-actionDoingOn'
+                    : 'dtl-action dtl-actionDoing',
+                  title: doing ? t('clearDoing') : t('markDoing'),
+                  'aria-label': doing ? t('clearDoing') : t('markDoing'),
+                  'aria-pressed': doing,
+                  onClick: function () { shared.onToggleDoing(node.id) },
+                },
+                h(DoingGlyph, { size: 13 }),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dtl-action',
+                  title: t('rename'),
+                  'aria-label': t('rename'),
+                  onClick: function () { shared.onStartEdit(node.id) },
+                },
+                h(PencilGlyph, { size: 13 }),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dtl-action',
+                  title: t('addSubtask'),
+                  'aria-label': t('addSubtask'),
+                  onClick: function () { shared.onOpenAdd(node.id) },
+                },
+                h(PlusGlyph, { size: 14 }),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dtl-action dtl-actionDanger',
+                  title: t('delete'),
+                  'aria-label': t('delete'),
+                  onClick: function () { shared.onDelete(node.id) },
+                },
+                h(CloseGlyph, { size: 12 }),
+              ),
+            ),
+          ),
+          shared.addingUnder === node.id
+            ? h(InlineAdd, {
+                placeholder: t('subtaskPlaceholder'),
+                submitLabel: t('add'),
+                cancelLabel: t('cancel'),
+                onSubmit: function (title) { shared.onSubmitSubtask(node.id, title) },
+                onCancel: shared.onCancelAdd,
+                nested: reserve,
+              })
+            : null,
+          folded
+            ? null
+            : hasChildren
+              ? h(TaskTree, { id: childrenId, nodes: node.children, depth: depth + 1, t: t, shared: shared })
+              : null,
+        )
+      }),
+    )
+  }
+
+  // ----------------------------------------------------------------- panel --
+
+  /** The floating todo card, now the whole window. */
+  function Panel() {
+    var configState = React.useState(native.config)
+    var config = configState[0]
+    var setConfig = configState[1]
+    var systemState = React.useState(window.matchMedia('(prefers-color-scheme: dark)').matches)
+    var systemDark = systemState[0]
+    var setSystemDark = systemState[1]
+
+    var lang = config.lang === 'en' ? 'en' : 'zh'
+    var t = function (key, params) { return translateFor(lang, key, params) }
+    var mode = config.theme === 'light' || config.theme === 'dark'
+      ? config.theme
+      : systemDark ? 'dark' : 'light'
+    var pinned = config.pinned !== false
+
+    var dataState = React.useState(emptyDocument)
+    var data = dataState[0]
+    var setData = dataState[1]
+    var phaseState = React.useState('loading')
+    var phase = phaseState[0]
+    var setPhase = phaseState[1]
+    var retryState = React.useState(0)
+    var retry = retryState[0]
+    var setRetry = retryState[1]
+    var saveErrorState = React.useState(false)
+    var saveError = saveErrorState[0]
+    var setSaveError = saveErrorState[1]
+    var draftState = React.useState('')
+    var draft = draftState[0]
+    var setDraft = draftState[1]
+    var addingState = React.useState(null)
+    var addingUnder = addingState[0]
+    var setAddingUnder = addingState[1]
+    var editingState = React.useState(null)
+    var editingId = editingState[0]
+    var setEditingId = editingState[1]
+    var removedState = React.useState(null)
+    var removed = removedState[0]
+    var setRemoved = removedState[1]
+    var draggingState = React.useState(false)
+    var dragging = draggingState[0]
+    var setDragging = draggingState[1]
+
+    var dirty = React.useRef(false)
+    var latest = React.useRef(data)
+    var cardRef = React.useRef(null)
+    var undoRef = React.useRef(null)
+    var dragRef = React.useRef(null)
+    var loadedRef = React.useRef(false)
+    var collapseCommand = React.useRef(null)
+
+    latest.current = data
+
+    var commit = React.useCallback(function (updater) {
+      dirty.current = true
+      setData(updater)
+    }, [])
+
+    // Native pushes configuration (appearance, pin state, language).
+    React.useEffect(function () {
+      var stop = native.onConfig(function (next) {
+        setConfig({
+          theme: next.theme,
+          pinned: next.pinned,
+          lang: next.lang,
+        })
+      })
+      return stop
+    }, [])
+
+    React.useEffect(function () {
+      var media = window.matchMedia('(prefers-color-scheme: dark)')
+      var onChange = function (event) { setSystemDark(event.matches) }
+      media.addEventListener('change', onChange)
+      return function () { media.removeEventListener('change', onChange) }
+    }, [])
+
+    // Documents arrive from the native side, not from a fetch.
+    React.useEffect(function () {
+      var stop = native.onState(function (value) {
+        if (loadedRef.current) return
+        loadedRef.current = true
+        setData(normalizeState(value))
+        setSaveError(false)
+        setPhase('ready')
+      })
+      return stop
+    }, [])
+
+    React.useEffect(function () {
+      var stop = native.onSaveError(function () {
+        dirty.current = true
+        setSaveError(true)
+      })
+      return stop
+    }, [])
+
+    // Ask for the document once, and again on every retry.
+    React.useEffect(function () {
+      loadedRef.current = false
+      setPhase('loading')
+      bridge.load()
+      var timer = window.setTimeout(function () {
+        if (loadedRef.current) return
+        console.error('[todo-list] load timed out')
+        setPhase('error')
+      }, 4000)
+      return function () { window.clearTimeout(timer) }
+    }, [retry])
+
+    // Debounced write, exactly like the plugin's save loop.
+    React.useEffect(function () {
+      if (!dirty.current) return undefined
+      var timer = window.setTimeout(function () {
+        dirty.current = false
+        try {
+          bridge.save({
+            version: 2,
+            tasks: latest.current.tasks,
+            completed: latest.current.completed,
+            collapsed: latest.current.collapsed,
+          })
+        } catch (error) {
+          console.error('[todo-list] save failed:', error)
+          dirty.current = true
+          setSaveError(true)
+        }
+      }, SAVE_DELAY)
+      return function () { window.clearTimeout(timer) }
+    }, [data])
+
+    // Flush anything pending when the panel goes away.
+    React.useEffect(function () {
+      var flush = function () {
+        if (!dirty.current) return
+        dirty.current = false
+        bridge.save({
+          version: 2,
+          tasks: latest.current.tasks,
+          completed: latest.current.completed,
+          collapsed: latest.current.collapsed,
+        })
+      }
+      window.addEventListener('pagehide', flush)
+      return function () {
+        window.removeEventListener('pagehide', flush)
+        flush()
+      }
+    }, [])
+
+    React.useEffect(function () {
+      if (removed === null) return undefined
+      var timer = window.setTimeout(function () { setRemoved(null) }, 9000)
+      return function () { window.clearTimeout(timer) }
+    }, [removed])
+
+    // The menu bar mirrors the folded state, so report it whenever it changes.
+    React.useEffect(function () {
+      bridge.collapsed(data.collapsed === true)
+    }, [data.collapsed])
+
+    // Commands the native menu drives: fold/unfold, and the synchronous
+    // document handover used while the app is quitting.
+    React.useEffect(function () {
+      window.__todo.commands = {
+        snapshot: function () {
+          var current = latest.current
+          return JSON.stringify({
+            version: 2,
+            tasks: current.tasks,
+            completed: current.completed,
+            collapsed: current.collapsed,
+          })
+        },
+        toggleCollapse: function () {
+          if (collapseCommand.current !== null) collapseCommand.current()
+        },
+      }
+      return function () { window.__todo.commands = null }
+    }, [])
+
+    // The window is sized to the card, so report every size change upward.
+    React.useLayoutEffect(function () {
+      var card = cardRef.current
+      if (card === null) return undefined
+      var last = ''
+      var report = function () {
+        var rect = card.getBoundingClientRect()
+        var width = Math.ceil(rect.width)
+        var height = Math.ceil(rect.height)
+        var key = width + 'x' + height
+        if (key === last) return
+        last = key
+        bridge.resize(width + SHADOW_PAD, height + SHADOW_PAD)
+      }
+      report()
+      var observer = new ResizeObserver(report)
+      observer.observe(card)
+      return function () { observer.disconnect() }
+    }, [])
+
+    var pendingCount = countNodes(data.tasks)
+    var completedCount = data.completed.length
+    var doingCount = countDoing(data.tasks)
+    var ready = phase === 'ready'
+    var collapsed = data.collapsed === true
+
+    /** Keep keyboard users inside the panel when an action removes the control they used. */
+    var restoreFocus = function (target) {
+      window.requestAnimationFrame(function () {
+        var active = document.activeElement
+        if (active !== null && active !== document.body && active.isConnected) return
+        var element = target === 'undo' ? undoRef.current : cardRef.current
+        if (element !== null && typeof element.focus === 'function') element.focus()
+      })
+    }
+
+    var addRoot = function (event) {
+      event.preventDefault()
+      var title = draft.trim()
+      if (title === '') return
+      commit(function (current) {
+        return { ...current, tasks: current.tasks.concat(makeNode(title)) }
+      })
+      setDraft('')
+    }
+
+    var complete = function (id) {
+      setAddingUnder(function (current) { return current === id ? null : current })
+      setEditingId(function (current) { return current === id ? null : current })
+      commit(function (current) { return { ...current, ...completeTask(current, id) } })
+      restoreFocus('card')
+    }
+
+    var restore = function (id) {
+      commit(function (current) { return { ...current, ...restoreTask(current, id) } })
+    }
+
+    var submitSubtask = function (parentId, title) {
+      commit(function (current) {
+        return {
+          ...current,
+          tasks: replaceNode(current.tasks, parentId, function (node) {
+            return {
+              ...node,
+              collapsed: false,
+              children: node.children.concat(makeNode(title)),
+            }
+          }),
+        }
+      })
+    }
+
+    var rename = function (id, title) {
+      setEditingId(null)
+      commit(function (current) {
+        return {
+          ...current,
+          tasks: replaceNode(current.tasks, id, function (node) { return { ...node, title: title } }),
+        }
+      })
+    }
+
+    var removeTask = function (id) {
+      var extracted = extractNode(latest.current.tasks, id)
+      if (extracted.node === null) return
+      setEditingId(function (current) { return current === id ? null : current })
+      setAddingUnder(function (current) { return current === id ? null : current })
+      commit(function (current) { return { ...current, tasks: extracted.nodes } })
+      setRemoved({
+        kind: 'pending',
+        task: extracted.node,
+        parentId: extracted.parentId,
+        index: extracted.index,
+        title: extracted.node.title,
+      })
+      restoreFocus('undo')
+    }
+
+    var removeCompleted = function (id) {
+      var entry = null
+      for (var i = 0; i < latest.current.completed.length; i += 1) {
+        if (latest.current.completed[i].task.id === id) { entry = latest.current.completed[i]; break }
+      }
+      if (entry === null) return
+      commit(function (current) {
+        return {
+          ...current,
+          completed: current.completed.filter(function (item) { return item !== entry }),
+        }
+      })
+      setRemoved({ kind: 'done', entry: entry, title: entry.task.title })
+      restoreFocus('undo')
+    }
+
+    var undoRemove = function () {
+      if (removed === null) return
+      if (removed.kind === 'pending') {
+        var task = removed.task
+        var parentId = removed.parentId
+        var index = removed.index
+        commit(function (current) {
+          var tasks = insertNode(current.tasks, parentId, index, task)
+          // An undo must show the task again, even under a folded ancestor.
+          return { ...current, tasks: parentId === null ? tasks : revealAncestors(tasks, task.id) }
+        })
+      } else if (removed.kind === 'bulk') {
+        var entries = removed.entries
+        commit(function (current) { return { ...current, completed: entries.concat(current.completed) } })
+      } else {
+        var entry = removed.entry
+        commit(function (current) { return { ...current, completed: [entry].concat(current.completed) } })
+      }
+      setRemoved(null)
+    }
+
+    var clearCompleted = function () {
+      var entries = latest.current.completed
+      if (entries.length === 0) return
+      commit(function (current) { return { ...current, completed: [] } })
+      setRemoved({ kind: 'bulk', entries: entries, count: entries.length })
+      restoreFocus('undo')
+    }
+
+    var toggleCollapsed = function () {
+      commit(function (current) { return { ...current, collapsed: !current.collapsed } })
+    }
+    collapseCommand.current = toggleCollapsed
+
+    /** Fold or unfold one task's subtasks; only tasks with subtasks carry this state. */
+    var toggleNodeCollapsed = function (id) {
+      commit(function (current) {
+        return {
+          ...current,
+          tasks: replaceNode(current.tasks, id, function (node) {
+            return node.children.length === 0 ? node : { ...node, collapsed: node.collapsed !== true }
+          }),
+        }
+      })
+    }
+
+    /** Reveal a task's subtasks without scheduling a save when already open. */
+    var expandTask = function (id) {
+      var tasks = setNodeCollapsed(latest.current.tasks, id, false)
+      if (tasks === latest.current.tasks) return
+      commit(function (current) {
+        return { ...current, tasks: setNodeCollapsed(current.tasks, id, false) }
+      })
+    }
+
+    /** Flip one task between "waiting" and "in progress". */
+    var toggleDoing = function (id) {
+      commit(function (current) {
+        return {
+          ...current,
+          tasks: replaceNode(current.tasks, id, function (node) {
+            return { ...node, doing: node.doing !== true }
+          }),
+        }
+      })
+    }
+
+    var saveNow = function () {
+      if (phase !== 'ready') return
+      dirty.current = false
+      bridge.save({
+        version: 2,
+        tasks: latest.current.tasks,
+        completed: latest.current.completed,
+        collapsed: latest.current.collapsed,
+      })
+      setSaveError(false)
+    }
+
+    // Dragging moves the real window, so the gesture reports screen points and
+    // the native side keeps the top-left corner under the cursor.
+    //
+    // The listeners live on the window rather than on the header: a pointer
+    // capture left behind by a drag would otherwise swallow every later click
+    // in the panel (the header keeps the capture, so only its own buttons work).
+    var endDrag = React.useCallback(function () {
+      if (dragRef.current === null) return
+      dragRef.current = null
+      setDragging(false)
+      window.removeEventListener('pointermove', dragMoveRef.current)
+      window.removeEventListener('pointerup', endDragRef.current)
+      window.removeEventListener('pointercancel', endDragRef.current)
+      bridge.dragEnd()
+    }, [])
+
+    var dragMove = React.useCallback(function (event) {
+      var current = dragRef.current
+      if (current === null || current.pointerId !== event.pointerId) return
+      if (!current.moved) {
+        current.moved = true
+        setDragging(true)
+      }
+      bridge.dragMove(event.screenX, event.screenY)
+    }, [])
+
+    var dragMoveRef = React.useRef(dragMove)
+    var endDragRef = React.useRef(endDrag)
+    dragMoveRef.current = dragMove
+    endDragRef.current = endDrag
+
+    var onPointerDown = React.useCallback(function (event) {
+      if (event.pointerType === 'mouse' && event.button !== 0) return
+      if (isInteractive(event.target)) return
+      if (dragRef.current !== null) return
+      dragRef.current = { pointerId: event.pointerId, moved: false }
+      window.addEventListener('pointermove', dragMove)
+      window.addEventListener('pointerup', endDrag)
+      window.addEventListener('pointercancel', endDrag)
+      bridge.dragBegin(event.screenX, event.screenY)
+      event.preventDefault()
+    }, [dragMove, endDrag])
+
+    // A window that loses focus mid-drag must not stay stuck in drag state.
+    React.useEffect(function () {
+      var cancel = function () { endDrag() }
+      window.addEventListener('blur', cancel)
+      document.addEventListener('pointerleave', cancel)
+      return function () {
+        window.removeEventListener('blur', cancel)
+        document.removeEventListener('pointerleave', cancel)
+      }
+    }, [endDrag])
+
+    var togglePin = function () {
+      bridge.togglePin()
+    }
+
+    var shared = {
+      addingUnder: addingUnder,
+      editingId: editingId,
+      onComplete: complete,
+      onDelete: removeTask,
+      onOpenAdd: function (id) {
+        expandTask(id)
+        setAddingUnder(id)
+      },
+      onCancelAdd: function () { setAddingUnder(null) },
+      onSubmitSubtask: submitSubtask,
+      onStartEdit: function (id) { setEditingId(id) },
+      onCancelEdit: function () { setEditingId(null) },
+      onRename: rename,
+      onToggleCollapsed: toggleNodeCollapsed,
+      onToggleDoing: toggleDoing,
+    }
+
+    var summaryText = doingCount > 0
+      ? t('summaryDoing', { pending: pendingCount, doing: doingCount, done: completedCount })
+      : t('summary', { pending: pendingCount, done: completedCount })
+
+    var className = [
+      'dtl-card',
+      collapsed ? 'dtl-collapsed' : '',
+      dragging ? 'dtl-dragging' : '',
+    ].filter(Boolean).join(' ')
+
+    return h(
+      'section',
+      {
+        ref: cardRef,
+        className: className,
+        role: 'region',
+        tabIndex: -1,
+        'aria-label': t('title'),
+        'aria-describedby': 'dtl-drag-hint',
+        'data-theme': mode,
+      },
+      h('span', {
+        className: 'dtl-probe',
+        'aria-hidden': true,
+        style: { color: 'var(--dsw-alias-label-primary)' },
+      }),
+      h(
+        'header',
+        {
+          className: 'dtl-head',
+          onPointerDown: onPointerDown,
+        },
+        h('span', { className: 'dtl-headIcon' }, h(MarkGlyph, { size: 20 })),
+        collapsed
+          ? [
+              h(
+                'span',
+                { key: 'count', className: 'dtl-headCount', title: summaryText },
+                phase === 'ready' ? String(pendingCount) : '…',
+              ),
+              // Folded, a quiet pulse is the only sign that work is in flight.
+              doingCount > 0
+                ? h('span', {
+                    key: 'doing',
+                    className: 'dtl-doingDot',
+                    title: t('doingTag'),
+                    'aria-hidden': true,
+                  })
+                : null,
+            ]
+          : h(
+              'span',
+              { className: 'dtl-headText' },
+              h('span', { className: 'dtl-headTitle' }, t('title')),
+              h(
+                'span',
+                { className: 'dtl-headMeta' },
+                phase === 'ready' ? summaryText : phase === 'error' ? t('loadError') : '…',
+              ),
+            ),
+        h('span', { id: 'dtl-drag-hint', className: 'dtl-sr' }, t('dragHint')),
+        h(
+          'span',
+          { className: 'dtl-headActions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: pinned ? 'dtl-iconButton dtl-iconOn' : 'dtl-iconButton',
+              title: pinned ? t('pinOn') : t('pinOff'),
+              'aria-label': pinned ? t('pinOn') : t('pinOff'),
+              'aria-pressed': pinned,
+              onClick: togglePin,
+            },
+            h(PinGlyph, { size: 14 }),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dtl-iconButton',
+              title: t('resetPosition'),
+              'aria-label': t('resetPosition'),
+              onClick: function () { bridge.recenter() },
+            },
+            h(ResetGlyph, { size: 14 }),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dtl-iconButton',
+              'aria-expanded': !collapsed,
+              'aria-label': collapsed ? t('expand') : t('collapse'),
+              title: collapsed ? t('expand') : t('collapse'),
+              onClick: toggleCollapsed,
+            },
+            h('span', { className: 'dtl-chevron' }, h(ChevronGlyph, { size: 12 })),
+          ),
+          h(
+            'span',
+            { className: 'dtl-grip', 'aria-hidden': true, title: t('dragHint') },
+            h(GripGlyph, { size: 14 }),
+          ),
+        ),
+      ),
+      collapsed
+        ? null
+        : h(
+            'div',
+            { className: 'dtl-body' },
+            saveError
+              ? h(
+                  'div',
+                  { className: 'dtl-warn', role: 'status' },
+                  h('span', null, t('saveError')),
+                  h('button', { type: 'button', className: 'dtl-link', onClick: saveNow }, t('retry')),
+                )
+              : null,
+            phase === 'loading'
+              ? h('p', { className: 'dtl-loading' }, t('loading'))
+              : phase === 'error'
+                ? h(
+                    'div',
+                    { className: 'dtl-loadError', role: 'status' },
+                    h('span', null, t('loadError')),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dtl-link',
+                        onClick: function () { setRetry(function (value) { return value + 1 }) },
+                      },
+                      t('retry'),
+                    ),
+                  )
+                : [
+                    h(
+                      'form',
+                      { key: 'composer', className: 'dtl-form', onSubmit: addRoot },
+                      h('input', {
+                        className: 'dtl-input',
+                        value: draft,
+                        placeholder: t('addPlaceholder'),
+                        'aria-label': t('addPlaceholder'),
+                        onChange: function (event) { setDraft(event.target.value) },
+                      }),
+                      h(
+                        'button',
+                        { type: 'submit', className: 'dtl-primary', disabled: draft.trim() === '' },
+                        h('span', null, t('add')),
+                      ),
+                    ),
+                    h(
+                      'div',
+                      { key: 'scroll', className: 'dtl-scroll' },
+                      h(
+                        'section',
+                        { className: 'dtl-block' },
+                        h(
+                          'div',
+                          { className: 'dtl-blockHead' },
+                          h(
+                            'h2',
+                            { className: 'dtl-blockTitle' },
+                            h('span', { className: 'dtl-blockMark', 'aria-hidden': true }),
+                            h('span', null, t('todoHeading')),
+                            h('span', { className: 'dtl-count' }, pendingCount),
+                          ),
+                          h('span', { className: 'dtl-rule', 'aria-hidden': true }),
+                        ),
+                        data.tasks.length === 0
+                          ? h('p', { className: 'dtl-empty' }, t('emptyTodo'))
+                          : h(TaskTree, { nodes: data.tasks, depth: 0, t: t, shared: shared }),
+                      ),
+                      h(
+                        'section',
+                        { className: 'dtl-block' },
+                        h(
+                          'div',
+                          { className: 'dtl-blockHead' },
+                          h(
+                            'h2',
+                            { className: 'dtl-blockTitle' },
+                            h('span', { className: 'dtl-blockMark', 'aria-hidden': true }),
+                            h('span', null, t('completedHeading')),
+                            h('span', { className: 'dtl-count' }, completedCount),
+                          ),
+                          h('span', { className: 'dtl-rule', 'aria-hidden': true }),
+                          data.completed.length > 0
+                            ? h(
+                                'button',
+                                { type: 'button', className: 'dtl-clear', onClick: clearCompleted },
+                                t('clearCompleted'),
+                              )
+                            : null,
+                        ),
+                        data.completed.length === 0
+                          ? h('p', { className: 'dtl-empty dtl-emptyQuiet' }, t('emptyCompleted'))
+                          : h(
+                              'ul',
+                              { role: 'list', className: 'dtl-list' },
+                              data.completed.map(function (entry) {
+                                var meta = []
+                                if (entry.path.length > 0) meta.push(entry.path.join(' / '))
+                                var children = countNodes(entry.task.children)
+                                if (children > 0) meta.push(childCountLabel(t, children))
+                                return h(
+                                  'li',
+                                  { key: entry.task.id, className: 'dtl-item' },
+                                  h(
+                                    'div',
+                                    { className: 'dtl-row dtl-doneRow' },
+                                    h(
+                                      'button',
+                                      {
+                                        type: 'button',
+                                        className: 'dtl-check dtl-checkOn',
+                                        role: 'checkbox',
+                                        'aria-checked': true,
+                                        'aria-label': t('restore') + ': ' + entry.task.title,
+                                        title: t('restore'),
+                                        onClick: function () { restore(entry.task.id) },
+                                      },
+                                      h('span', { className: 'dtl-checkGlyph' }, h(CheckGlyph, { size: 11 })),
+                                    ),
+                                    h(
+                                      'div',
+                                      { className: 'dtl-bodyCol' },
+                                      h('span', { className: 'dtl-title dtl-doneTitle' }, entry.task.title),
+                                      meta.length > 0 ? h('span', { className: 'dtl-sub' }, meta.join(' · ')) : null,
+                                    ),
+                                    h(
+                                      'div',
+                                      { className: 'dtl-actions' },
+                                      h(
+                                        'button',
+                                        {
+                                          type: 'button',
+                                          className: 'dtl-action dtl-actionDanger',
+                                          title: t('delete'),
+                                          'aria-label': t('delete'),
+                                          onClick: function () { removeCompleted(entry.task.id) },
+                                        },
+                                        h(CloseGlyph, { size: 12 }),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              }),
+                            ),
+                      ),
+                    ),
+                    removed === null
+                      ? null
+                      : h(
+                          'div',
+                          { key: 'undo', className: 'dtl-undo', role: 'status' },
+                          h(
+                            'span',
+                            { className: 'dtl-undoText' },
+                            removed.kind === 'bulk'
+                              ? t('cleared', { n: removed.count })
+                              : t('deleted', { title: removed.title }),
+                          ),
+                          h(
+                            'button',
+                            { ref: undoRef, type: 'button', className: 'dtl-undoButton', onClick: undoRemove },
+                            t('undo'),
+                          ),
+                        ),
+                  ],
+          ),
+    )
+  }
+
+  // ------------------------------------------------------------------ boot --
+
+  document.addEventListener('contextmenu', function (event) {
+    var target = event.target
+    if (target !== null && typeof target.closest === 'function'
+        && target.closest('input, textarea, [contenteditable="true"]') !== null) return
+    event.preventDefault()
+    bridge.showMenu()
+  })
+
+  bridge.ready()
+  ReactDOM.createRoot(document.getElementById('root')).render(h(Panel))
+})()
