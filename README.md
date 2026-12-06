@@ -1,9 +1,5 @@
 # 待办清单 · 独立 macOS App
 
-把 DeepSeek Harness 里的 `todo-list` 插件做成了一个可以单独运行的 Mac 应用：同一个 Persona 5 风格面板、同一套任务逻辑，但不再依赖 Harness —— 它有真正的窗口、置顶开关、菜单栏图标和全局快捷键。
-
-![待办清单面板](docs/screenshot.png)
-
 ## 功能
 
 **置顶（悬浮在所有 App 之上）**
