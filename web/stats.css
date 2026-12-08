@@ -1,0 +1,282 @@
+/* Completion statistics: one hard-edged bar per day, week or month, drawn the
+ * way P5 prints a results screen — ink rules, skewed red columns, stencil
+ * numerals. Everything is built from the card's own tokens, so the dark paper
+ * and the aged cream one both get the right ink without a second ruleset.
+ */
+
+.dtl-stats {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+  padding: 10px 12px 12px;
+  overflow-y: auto;
+  color: var(--dtl-ink);
+}
+
+.dtl-statsHead {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 9px;
+}
+
+/* The way back to the list: a small paper tab, not a second title bar. */
+.dtl-statsBack {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dtl-dim);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+.dtl-statsBack svg { transform: rotate(90deg); }
+.dtl-statsBack:hover { color: var(--dtl-on-red); background: var(--dtl-red); }
+.dtl-statsBack:focus-visible { outline: 2px solid var(--dtl-red); outline-offset: 1px; }
+
+/* Range selector: four tabs sharing one ink frame, like a P5 command bar. */
+.dtl-statsTabs {
+  display: flex;
+  flex: 0 0 auto;
+  background: color-mix(in srgb, var(--dtl-ink) 7%, transparent);
+  border: 2px solid var(--dtl-ink);
+}
+.dtl-statsTab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 5px 2px;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--dtl-dim);
+  background: transparent;
+  border: none;
+  border-left: 1.5px solid color-mix(in srgb, var(--dtl-ink) 22%, transparent);
+  border-radius: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+.dtl-statsTab:first-child { border-left: none; }
+.dtl-statsTab:hover { color: var(--dtl-on-red); background: color-mix(in srgb, var(--dtl-red) 62%, transparent); }
+.dtl-statsTab:focus-visible { outline: 2px solid var(--dtl-red); outline-offset: -3px; }
+.dtl-statsTabOn,
+.dtl-statsTabOn:hover {
+  color: var(--dtl-on-red);
+  background: var(--dtl-red);
+  box-shadow: inset 0 -3px 0 var(--dtl-red-deep);
+}
+
+/* ---------------------------------------------------------------- the plot */
+
+.dtl-statsFigure {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dtl-statsPlot {
+  position: relative;
+  height: 96px;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      var(--dtl-halftone) 0 6px,
+      transparent 6px 13px
+    ),
+    var(--dtl-panel);
+  border: 2px solid var(--dtl-ink);
+}
+
+/* Guides: the peak rail is where a full-height column stops, the half rail
+   gives the eye something to measure short columns against. */
+.dtl-statsRail {
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  height: 0;
+  border-top: 1px dashed color-mix(in srgb, var(--dtl-ink) 24%, transparent);
+}
+.dtl-statsRailHalf { top: 50%; }
+.dtl-statsRailPeak {
+  top: 4px;
+  border-top-style: solid;
+  border-top-color: color-mix(in srgb, var(--dtl-red) 55%, transparent);
+}
+
+.dtl-statsCols {
+  position: absolute;
+  inset: 4px 4px 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.dtl-statsCol {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  height: 100%;
+}
+
+/* A column is a skewed red plate: the skew is what makes it read as P5 rather
+   than as a generic chart library. */
+.dtl-statsBar {
+  display: block;
+  width: 100%;
+  max-width: 26px;
+  min-height: 3px;
+  background: linear-gradient(to top, var(--dtl-red-deep), var(--dtl-red));
+  border: 1.5px solid var(--dtl-ink);
+  border-bottom-width: 2px;
+  transform: skewX(-7deg);
+  transform-origin: bottom center;
+  transition: height 0.38s cubic-bezier(0.22, 1, 0.36, 1), filter 0.12s ease;
+}
+
+/* An empty day still marks its slot, so the axis stays honest about zero. */
+.dtl-statsColEmpty .dtl-statsBar {
+  height: 2px !important;
+  min-height: 0;
+  background: color-mix(in srgb, var(--dtl-ink) 26%, transparent);
+  border-width: 0;
+}
+
+.dtl-statsCol:hover .dtl-statsBar { filter: brightness(1.2); }
+.dtl-statsCol[data-current='true'] .dtl-statsBar {
+  background: linear-gradient(to top, var(--dtl-red), #ff5d64);
+}
+.dtl-statsColEmpty[data-current='true'] .dtl-statsBar {
+  background: var(--dtl-red);
+  height: 3px !important;
+}
+
+/* The week or month we are standing in is only half over: hatch it so a short
+   column reads as "still counting", not as a drop in output. */
+.dtl-statsCol[data-partial='true'] .dtl-statsBar {
+  background-color: var(--dtl-red);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--dtl-on-red) 42%, transparent) 0 3px,
+    transparent 3px 8px
+  );
+}
+
+/* ---------------------------------------------------------------- the axis */
+
+.dtl-statsAxis {
+  display: flex;
+  gap: 2px;
+  padding: 0 4px;
+}
+.dtl-statsLabel {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: visible;
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--dtl-dim);
+  text-align: center;
+  white-space: nowrap;
+}
+.dtl-statsLabelNow {
+  font-weight: 800;
+  color: var(--dtl-red);
+}
+
+/* ----------------------------------------------------------- the read-outs */
+
+.dtl-statsMetrics {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  margin: 0;
+}
+.dtl-statsMetric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding-left: 7px;
+  border-left: 3px solid var(--dtl-red);
+}
+.dtl-statsMetricLabel {
+  margin: 0;
+  overflow: hidden;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--dtl-dim);
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.dtl-statsMetricValue {
+  margin: 0;
+  font-family: var(--dtl-display);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.12;
+  color: var(--dtl-ink);
+}
+
+.dtl-statsNote {
+  margin: 0;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dtl-dim);
+}
+.dtl-statsNote::before { color: var(--dtl-red); content: '▸ '; }
+
+/* The one state with nothing to show still says what to do about it. */
+.dtl-statsEmpty {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 10.5px;
+  line-height: 1.38;
+  color: var(--dtl-ink);
+  background: color-mix(in srgb, var(--dtl-red) 12%, transparent);
+  border-left: 3px solid var(--dtl-red);
+}
+
+/* While the chart is up, the header toggle is the way out: keep it reading as
+   a pressed control even on the light paper, where the ink header is cream. */
+.dtl-statsToggle[aria-pressed='true'] {
+  color: var(--dtl-on-red);
+  background: var(--dtl-red);
+  border-color: var(--dtl-paper);
+}
+
+/* The toggle is a fifth control in a 384px header, and the summary line was
+   already using every pixel it had — "8 completed" would have ended in an
+   ellipsis. Buy those pixels back from the chrome around the controls rather
+   than from the summary: slightly smaller icon buttons, a narrower grip, and a
+   tighter header gap. The controls stay comfortably clickable at 24px. */
+.dtl-head { gap: 8px; padding-right: 6px; }
+.dtl-headActions .dtl-iconButton { width: 24px; height: 24px; }
+.dtl-head .dtl-grip { width: 16px; }
+/* A hair less tracking on the summary line leaves room for a third digit or a
+   long English word inside the same space. */
+.dtl-head .dtl-headMeta { letter-spacing: 0.07em; }

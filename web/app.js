@@ -88,6 +88,39 @@
     retry: 'Retry',
     pinOn: 'Always on top',
     pinOff: 'Stop floating above other apps',
+    stats: 'Stats',
+    statsOpen: 'Completion stats',
+    statsClose: 'Back to the list',
+    statsBack: 'List',
+    statsHeading: 'Completions',
+    statsAria: 'Completion stats: {total} completed in the last {range}.',
+    rangeWeek: '7 days',
+    rangeMonth: '1 month',
+    rangeHalf: '6 months',
+    rangeYear: '1 year',
+    rangeWindow: 'last {range}',
+    statsPerDay: 'Per day',
+    statsPerWeek: 'Per week',
+    statsPerMonth: 'Per month',
+    statsTotal: 'Total',
+    statsAverage: 'Average',
+    statsBest: 'Best',
+    statsBestDay: 'Best day',
+    statsStreak: 'Streak',
+    statsStreakDays: '{n} d',
+    statsCount: '{n} done',
+    statsEmpty: 'Nothing completed yet. Finish a task and the first bar appears.',
+    statsToday: 'Today',
+    statsThisWeek: 'This week',
+    statsDayTip: '{date} · {n} done',
+    statsSpanTip: '{from} – {to} · {n} done',
+    statsMonthTip: '{month} · {n} done',
+    pairFrom: '{a} – {b}',
+    pairAnd: '{a} and {b}',
+    weekdayShort: 'Sun Mon Tue Wed Thu Fri Sat',
+    monthShort: 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
+    dateShort: '{month} {day}',
+    monthYear: '{month} {year}',
   }
 
   var ZH = {
@@ -152,6 +185,39 @@
     retry: '重试',
     pinOn: '置顶：悬浮在所有 App 之上',
     pinOff: '取消置顶',
+    stats: '统计',
+    statsOpen: '完成统计',
+    statsClose: '返回待办列表',
+    statsBack: '列表',
+    statsHeading: '完成情况',
+    statsAria: '完成统计：最近 {range}完成 {total} 项。',
+    rangeWeek: '7 天',
+    rangeMonth: '1 个月',
+    rangeHalf: '6 个月',
+    rangeYear: '1 年',
+    rangeWindow: '最近 {range}',
+    statsPerDay: '按天统计',
+    statsPerWeek: '按周统计',
+    statsPerMonth: '按月统计',
+    statsTotal: '总计',
+    statsAverage: '日均',
+    statsBest: '最高',
+    statsBestDay: '最高单日',
+    statsStreak: '连续',
+    statsStreakDays: '{n} 天',
+    statsCount: '{n} 项',
+    statsEmpty: '还没有完成记录。完成一项待办，这里就会长出第一根柱子。',
+    statsToday: '今天',
+    statsThisWeek: '本周',
+    statsDayTip: '{date} · 完成 {n} 项',
+    statsSpanTip: '{from} 到 {to} · 完成 {n} 项',
+    statsMonthTip: '{month} · 完成 {n} 项',
+    pairFrom: '{a} 至 {b}',
+    pairAnd: '{a} {b}',
+    weekdayShort: '周日 周一 周二 周三 周四 周五 周六',
+    monthShort: '1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月',
+    dateShort: '{month}{day}日',
+    monthYear: '{year}年{month}',
   }
 
   /**
@@ -301,20 +367,20 @@
     return { id: makeId(), title: title, children: [], collapsed: false, doing: false }
   }
 
-  /** @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean, xp: number}} */
+  /** @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean, xp: number, history: Record<string, number>}} */
   function emptyDocument() {
-    return { version: 2, tasks: [], completed: [], collapsed: false, xp: 0 }
+    return { version: 2, tasks: [], completed: [], collapsed: false, xp: 0, history: {} }
   }
 
   /**
    * The document shape the shell persists.
    *
-   * `xp` is a later addition, like the per-task DOING marks: an extra field the
-   * Harness plugin ignores. Every write path builds the document through here,
-   * so the total cannot be dropped on one path and silently reset on the next
-   * launch.
-   * @param {{tasks: any[], completed: any[], collapsed: boolean, xp?: number}} state
-   * @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean, xp: number}}
+   * `xp` and `history` are later additions, like the per-task DOING marks:
+   * extra fields the Harness plugin ignores. Every write path builds the
+   * document through here, so neither the total nor the per-day tally can be
+   * dropped on one path and silently reset on the next launch.
+   * @param {{tasks: any[], completed: any[], collapsed: boolean, xp?: number, history?: Record<string, number>}} state
+   * @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean, xp: number, history: Record<string, number>}}
    */
   function documentOf(state) {
     return {
@@ -323,6 +389,7 @@
       completed: state.completed,
       collapsed: state.collapsed,
       xp: xpValue(state.xp),
+      history: historyValue(state.history),
     }
   }
 
@@ -383,6 +450,12 @@
     // appears. A file that carries the field — even a zero — is taken at its word.
     var hasXp = typeof source.xp === 'number' && isFinite(source.xp)
     var xp = hasXp ? xpValue(source.xp) : archiveXp(completed)
+    // The per-day tally arrived later still, and the same rule applies: a file
+    // without one gets its history rebuilt from the dates its archive already
+    // carries. The tally is not derived from the archive on every launch, only
+    // when it is absent, because clearing the archive must not wipe the past.
+    var hasHistory = isTally(source.history)
+    var history = hasHistory ? historyValue(source.history) : historyFromArchive(completed)
     return {
       state: {
         version: 2,
@@ -390,8 +463,9 @@
         completed: completed,
         collapsed: source.collapsed === true,
         xp: xp,
+        history: history,
       },
-      repaired: synced !== tasks || (!hasXp && xp > 0),
+      repaired: synced !== tasks || (!hasXp && xp > 0) || (!hasHistory && historyDays(history) > 0),
     }
   }
 
@@ -575,6 +649,365 @@
     return total
   }
 
+  // ------------------------------------------------------- completion tally --
+  // The archive answers "what is finished", not "when did I finish it": rows
+  // leave it when they are restored, and "clear completed" takes the whole
+  // season with it. So every completion also lands in a per-day tally, and the
+  // statistics view reads nothing else. Like `xp`, the tally is a plain extra
+  // document field the plugin ignores, and it is history rather than state:
+  // deleting an archived row keeps the day it was earned, which is the same
+  // rule the experience total already follows.
+
+  /** @param {Date} date @returns {string} the local calendar day, as YYYY-MM-DD. */
+  function dayKeyOf(date) {
+    var month = date.getMonth() + 1
+    var day = date.getDate()
+    return String(date.getFullYear())
+      + '-' + (month < 10 ? '0' : '') + month
+      + '-' + (day < 10 ? '0' : '') + day
+  }
+
+  /** @param {number} at @returns {string} the local day a timestamp fell on. */
+  function dayKeyAt(at) {
+    return dayKeyOf(new Date(at))
+  }
+
+  /**
+   * Whether a stored value is an actual tally rather than a missing field.
+   * An empty object still counts: the user may simply have never finished
+   * anything, and re-deriving then would be harmless but pointless churn.
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  function isTally(value) {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+  }
+
+  /**
+   * Sanitize a stored tally into `{ 'YYYY-MM-DD': count }` with no junk in it.
+   * @param {unknown} value
+   * @returns {Record<string, number>}
+   */
+  function historyValue(value) {
+    var tally = {}
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return tally
+    for (var key in value) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) continue
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue
+      var count = value[key]
+      if (typeof count !== 'number' || !isFinite(count)) continue
+      var whole = Math.floor(count)
+      if (whole <= 0) continue
+      tally[key] = whole
+    }
+    return tally
+  }
+
+  /**
+   * Add to (or take from) one day of the tally, dropping a day that reaches
+   * zero so the stored file does not fill up with empty dates.
+   * @param {Record<string, number> | undefined} history
+   * @param {string} key
+   * @param {number} delta
+   * @returns {Record<string, number>}
+   */
+  function historyBump(history, key, delta) {
+    var tally = { ...historyValue(history) }
+    var count = (tally[key] || 0) + delta
+    if (count > 0) tally[key] = count
+    else delete tally[key]
+    return tally
+  }
+
+  /** @param {Record<string, number>} history @param {string} key @returns {number} */
+  function historyOn(history, key) {
+    var count = history[key]
+    return typeof count === 'number' && isFinite(count) && count > 0 ? Math.floor(count) : 0
+  }
+
+  /** @param {Record<string, number>} history @returns {number} days with anything on them. */
+  function historyDays(history) {
+    var days = 0
+    for (var key in history) {
+      if (Object.prototype.hasOwnProperty.call(history, key)) days += 1
+    }
+    return days
+  }
+
+  /**
+   * The tally a document implies, for files written before the tally existed.
+   *
+   * Every archived row already carries the moment it was completed, so the
+   * past is recoverable from the archive itself: work finished last month is
+   * not all credited to the day the feature arrives. Rows with no timestamp at
+   * all land on today, which is the best available guess.
+   * @param {any[]} entries
+   * @returns {Record<string, number>}
+   */
+  function historyFromArchive(entries) {
+    var tally = {}
+    for (var i = 0; i < entries.length; i += 1) {
+      var entry = entries[i]
+      var at = typeof entry.at === 'number' && isFinite(entry.at) ? entry.at : Date.now()
+      var key = dayKeyAt(at)
+      tally[key] = (tally[key] || 0) + awardOf(entry.task)
+    }
+    return tally
+  }
+
+  // -------------------------------------------------------- daily statistics --
+
+  /** The windows the statistics view offers, and how wide one column is. */
+  var STATS_RANGES = {
+    week: { days: 7, unit: 'day' },
+    month: { days: 30, unit: 'day' },
+    half: { days: 182, unit: 'week' },
+    year: { days: 365, unit: 'month' },
+  }
+  /** The order the range tabs are drawn in, narrowest first. */
+  var STATS_ORDER = ['week', 'month', 'half', 'year']
+  /** The dictionary entry that names each range. */
+  var STATS_LABEL = {
+    week: 'rangeWeek',
+    month: 'rangeMonth',
+    half: 'rangeHalf',
+    year: 'rangeYear',
+  }
+  /** The dictionary entry that says how fine one column is. */
+  var STATS_UNIT = { day: 'statsPerDay', week: 'statsPerWeek', month: 'statsPerMonth' }
+
+  /** @param {Date} date @returns {Date} the same local day at midnight. */
+  function startOfDay(date) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  }
+
+  /** @param {Date} date @param {number} amount @returns {Date} another local day. */
+  function shiftDay(date, amount) {
+    var next = startOfDay(date)
+    next.setDate(next.getDate() + amount)
+    return next
+  }
+
+  /** @param {Date} start @param {Date} end @returns {number} whole days covered, inclusive. */
+  function daysBetween(start, end) {
+    return Math.round((startOfDay(end).getTime() - startOfDay(start).getTime()) / 86400000) + 1
+  }
+
+  /** @returns {number} completions recorded from `start` to `end`, both inclusive. */
+  function sumDays(tally, start, end) {
+    var total = 0
+    var cursor = startOfDay(start)
+    var last = startOfDay(end)
+    var guard = 0
+    while (cursor <= last && guard < 800) {
+      total += historyOn(tally, dayKeyOf(cursor))
+      cursor = shiftDay(cursor, 1)
+      guard += 1
+    }
+    return total
+  }
+
+  /**
+   * Turn a tally into the columns one range draws.
+   *
+   * The two short windows get one column per day, so a weekday's rhythm is
+   * visible; the long ones group days into weeks and months, because fifty-two
+   * hairline bars would say less than twelve readable ones. Each column keeps
+   * the day span it covers so the axis and the tooltips can name it precisely.
+   * @param {Record<string, number> | undefined} history
+   * @param {string} rangeKey
+   * @param {Date} [now]
+   * @returns {{ key: string, start: Date, end: Date, count: number, unit: string }[]}
+   */
+  function statsColumns(history, rangeKey, now) {
+    var spec = STATS_RANGES[rangeKey] || STATS_RANGES.week
+    var tally = historyValue(history)
+    var today = startOfDay(now === undefined ? new Date() : now)
+    var columns = []
+    if (spec.unit === 'month') {
+      for (var back = 11; back >= 0; back -= 1) {
+        var monthStart = new Date(today.getFullYear(), today.getMonth() - back, 1)
+        var monthEnd = new Date(today.getFullYear(), today.getMonth() - back + 1, 0)
+        columns.push({
+          key: dayKeyOf(monthStart),
+          start: monthStart,
+          end: monthEnd,
+          count: sumDays(tally, monthStart, monthEnd),
+          unit: 'month',
+        })
+      }
+      return columns
+    }
+    if (spec.unit === 'week') {
+      var weeks = Math.round(spec.days / 7)
+      for (var index = weeks - 1; index >= 0; index -= 1) {
+        var weekEnd = shiftDay(today, -index * 7)
+        var weekStart = shiftDay(weekEnd, -6)
+        columns.push({
+          key: dayKeyOf(weekStart),
+          start: weekStart,
+          end: weekEnd,
+          count: sumDays(tally, weekStart, weekEnd),
+          unit: 'week',
+        })
+      }
+      return columns
+    }
+    for (var offset = spec.days - 1; offset >= 0; offset -= 1) {
+      var day = shiftDay(today, -offset)
+      var key = dayKeyOf(day)
+      columns.push({ key: key, start: day, end: day, count: historyOn(tally, key), unit: 'day' })
+    }
+    return columns
+  }
+
+  /**
+   * The numbers under the chart, for the columns currently drawn.
+   * @param {Record<string, number> | undefined} history
+   * @param {{ start: Date, end: Date, count: number }[]} columns
+   * @param {Date} [now]
+   * @returns {{ total: number, best: number, bestStart: Date | null, average: number, days: number, streak: number }}
+   */
+  function statsSummary(history, columns, now) {
+    var total = 0
+    var best = 0
+    var bestStart = null
+    for (var i = 0; i < columns.length; i += 1) {
+      total += columns[i].count
+      if (columns[i].count > best) {
+        best = columns[i].count
+        bestStart = columns[i].start
+      }
+    }
+    var days = columns.length === 0 ? 0 : daysBetween(columns[0].start, columns[columns.length - 1].end)
+    return {
+      total: total,
+      best: best,
+      bestStart: bestStart,
+      average: days > 0 ? total / days : 0,
+      days: days,
+      streak: streakOf(history, now),
+    }
+  }
+
+  /**
+   * Consecutive days with at least one completion, counted back from today.
+   *
+   * A day that is still in progress should not break the run, so an empty
+   * today falls back to yesterday before the streak is declared over.
+   * @param {Record<string, number> | undefined} history
+   * @param {Date} [now]
+   * @returns {number}
+   */
+  function streakOf(history, now) {
+    var tally = historyValue(history)
+    var cursor = startOfDay(now === undefined ? new Date() : now)
+    if (historyOn(tally, dayKeyOf(cursor)) === 0) {
+      cursor = shiftDay(cursor, -1)
+      if (historyOn(tally, dayKeyOf(cursor)) === 0) return 0
+    }
+    var streak = 0
+    while (historyOn(tally, dayKeyOf(cursor)) > 0 && streak < 4000) {
+      streak += 1
+      cursor = shiftDay(cursor, -1)
+    }
+    return streak
+  }
+
+  /** @param {string} lang @param {string} key @returns {string[]} a space-separated list from the dictionary. */
+  function labelList(lang, key) {
+    return translateFor(lang, key).split(' ')
+  }
+
+  /** @param {Date} date @param {string[]} months @param {function} t @returns {string} e.g. "12月9日" / "Dec 9". */
+  function dayText(date, months, t) {
+    return t('dateShort', { month: months[date.getMonth()], day: String(date.getDate()) })
+  }
+
+  /**
+   * The caption under one column.
+   *
+   * A seven-day window names its weekdays; a month names every seventh day; a
+   * half year only names the months it crosses; a year names its twelve
+   * months. Anything else would be unreadable at panel width, so columns that
+   * have nothing to say keep an empty label and hold their place in the row.
+   * @param {{ start: Date, end: Date, unit: string }} column
+   * @param {{ start: Date, end: Date, unit: string } | null} previous
+   * @param {{ start: Date, end: Date, unit: string }[]} columns all of them, for the window width
+   * @param {number} index
+   * @param {string[]} weekdays
+   * @param {string[]} months
+   * @param {function} t
+   * @returns {string}
+   */
+  function columnLabel(column, previous, columns, index, weekdays, months, t) {
+    if (column.unit === 'month') return months[column.start.getMonth()]
+    if (column.unit === 'week') {
+      // The week we are standing in is hatched in the plot, so name it here
+      // too: it is the one column whose label is a state, not a date.
+      if (index === columns.length - 1) return t('statsThisWeek')
+      if (index === 0) return months[column.end.getMonth()]
+      if (previous !== null && previous.end.getMonth() !== column.end.getMonth()) {
+        return months[column.end.getMonth()]
+      }
+      return ''
+    }
+    if (index === columns.length - 1) return t('statsToday')
+    // The one-week window can name every one of its seven days.
+    if (columns.length === 7) return weekdays[column.start.getDay()]
+    // A month of days only has room for a word every week, and the week that
+    // lands right next to "today" is dropped rather than written over it.
+    var crowded = index > columns.length - 4
+    return index % 7 === 0 && !crowded ? dayText(column.start, months, t) : ''
+  }
+
+  /**
+   * The hover caption for one column, spelled out as a date range and a count.
+   * @param {{ start: Date, end: Date, count: number, unit: string }} column
+   * @param {string[]} months
+   * @param {function} t
+   * @returns {string}
+   */
+  function columnTip(column, months, t) {
+    if (column.unit === 'month') {
+      return t('statsMonthTip', {
+        month: t('monthYear', {
+          year: String(column.start.getFullYear()),
+          month: months[column.start.getMonth()],
+        }),
+        n: column.count,
+      })
+    }
+    if (column.unit === 'week') {
+      return t('statsSpanTip', {
+        from: dayText(column.start, months, t),
+        to: dayText(column.end, months, t),
+        n: column.count,
+      })
+    }
+    return t('statsDayTip', { date: dayText(column.start, months, t), n: column.count })
+  }
+
+  /**
+   * The per-day average, at the precision that still says something true.
+   *
+   * A year of occasional work averages a fraction of a task a day, and one
+   * decimal would print that as a flat 0 — which reads as "you did nothing"
+   * next to a total of 17. Small averages therefore get two decimals.
+   * @param {number} value
+   * @returns {string}
+   */
+  function averageText(value) {
+    if (!(value > 0)) return '0'
+    if (value >= 10) return String(Math.round(value))
+    if (value >= 1) {
+      var one = Math.round(value * 10) / 10
+      return Number.isInteger(one) ? String(one) : one.toFixed(1)
+    }
+    var two = Math.round(value * 100) / 100
+    return two < 0.01 ? '<0.01' : two.toFixed(2)
+  }
+
   /** @param {number} n @returns {string} a subtask count with a real singular form. */
   function childCountLabel(t, n) {
     return n === 1 ? t('childOne') : t('childCount', { n: n })
@@ -719,6 +1152,10 @@
     var extracted = extractNode(state.tasks, id)
     if (extracted.node === null) return state
     var parent = found.trail.length > 0 ? found.trail[found.trail.length - 1] : null
+    // One reading of the clock, so the archive row and the tally always agree
+    // about which day the work belongs to — even at midnight.
+    var now = Date.now()
+    var award = awardOf(extracted.node)
     return {
       tasks: extracted.nodes,
       completed: [
@@ -728,12 +1165,15 @@
           parentId: parent === null ? null : parent.id,
           index: extracted.index,
           path: found.trail.map(function (node) { return node.title }),
-          at: Date.now(),
+          at: now,
         },
       ].concat(state.completed),
       // The archive remembers nothing about points, so the total is the only
       // place the gain survives: the same subtree size restores on undo.
-      xp: xpValue(state.xp) + awardOf(extracted.node),
+      xp: xpValue(state.xp) + award,
+      // Finishing a box finishes every row inside it, so the day is credited
+      // with all of them, exactly like the experience award.
+      history: historyBump(state.history, dayKeyAt(now), award),
     }
   }
 
@@ -762,6 +1202,10 @@
       tasks: tasks,
       completed: state.completed.filter(function (item) { return item !== entry }),
       xp: Math.max(0, xpValue(state.xp) - awardOf(entry.task)),
+      // The row is not finished any more, so the day it was credited to gives
+      // the points back — the same day the archive row was stamped with, which
+      // is also the day a backfilled tally counted it on.
+      history: historyBump(state.history, dayKeyAt(entry.at), -awardOf(entry.task)),
     }
   }
 
@@ -1352,6 +1796,195 @@
     )
   }
 
+  // ------------------------------------------------------------ statistics --
+
+  /** @param {number} size @returns {import('react').ReactElement} rising bars, for the statistics toggle. */
+  function ChartGlyph(props) {
+    var size = props.size === undefined ? 14 : props.size
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.6,
+        strokeLinecap: 'round',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'M2.4 13.2h11.2' }),
+      h('path', { d: 'M4.3 13.2V9.1' }),
+      h('path', { d: 'M8 13.2V5.2' }),
+      h('path', { d: 'M11.7 13.2V7.3' }),
+    )
+  }
+
+  /** One of the four numbers under the chart. */
+  function StatMetric(props) {
+    return h(
+      'div',
+      { className: 'dtl-statsMetric', 'data-metric-box': props.metric },
+      h('dt', { className: 'dtl-statsMetricLabel' }, props.label),
+      h(
+        'dd',
+        {
+          className: 'dtl-statsMetricValue',
+          'data-metric': props.metric,
+          title: props.hint === undefined ? null : props.hint,
+        },
+        props.value,
+      ),
+    )
+  }
+
+  /**
+   * The completion statistics view.
+   *
+   * It replaces the list rather than sitting above it: the panel is a narrow
+   * column, and a chart plus a list in the same 380 pixels would leave both
+   * cramped. The header stays put, so folding, pinning and coming back are all
+   * where they always are.
+   */
+  function StatsPanel(props) {
+    var t = props.t
+    var lang = props.lang
+    var weekdays = labelList(lang, 'weekdayShort')
+    var months = labelList(lang, 'monthShort')
+    var columns = statsColumns(props.history, props.range)
+    var summary = statsSummary(props.history, columns)
+    var peak = summary.best
+    var unit = columns.length === 0 ? 'day' : columns[0].unit
+    var rangeLabel = t(STATS_LABEL[props.range] || STATS_LABEL.week)
+    var bestHint = summary.bestStart === null ? null : dayText(summary.bestStart, months, t)
+
+    return h(
+      'div',
+      { className: 'dtl-stats', 'data-range': props.range, 'data-unit': unit },
+      h(
+        'div',
+        { className: 'dtl-statsHead' },
+        h(
+          'h2',
+          { className: 'dtl-blockTitle' },
+          h('span', { className: 'dtl-blockMark', 'aria-hidden': true }),
+          h('span', null, t('statsOpen')),
+          h('span', { className: 'dtl-count', 'data-total': summary.total }, summary.total),
+        ),
+        h('span', { className: 'dtl-rule', 'aria-hidden': true }),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dtl-statsBack',
+            title: t('statsClose'),
+            onClick: props.onClose,
+          },
+          h(ChevronGlyph, { size: 11 }),
+          h('span', null, t('statsBack')),
+        ),
+      ),
+      h(
+        'div',
+        { className: 'dtl-statsTabs', role: 'tablist', 'aria-label': t('statsOpen') },
+        STATS_ORDER.map(function (key) {
+          var active = key === props.range
+          return h(
+            'button',
+            {
+              key: key,
+              type: 'button',
+              role: 'tab',
+              className: active ? 'dtl-statsTab dtl-statsTabOn' : 'dtl-statsTab',
+              'data-range': key,
+              'aria-selected': active,
+              onClick: function () { props.onRange(key) },
+            },
+            t(STATS_LABEL[key]),
+          )
+        }),
+      ),
+      h(
+        'div',
+        { className: 'dtl-statsFigure' },
+        h(
+          'div',
+          { className: 'dtl-statsPlot', 'aria-hidden': 'true' },
+          h('span', { className: 'dtl-statsRail dtl-statsRailPeak', 'aria-hidden': true }),
+          h('span', { className: 'dtl-statsRail dtl-statsRailHalf', 'aria-hidden': true }),
+          h(
+            'div',
+            { className: 'dtl-statsCols' },
+            columns.map(function (column, index) {
+              var tip = columnTip(column, months, t)
+              var ratio = peak > 0 ? column.count / peak : 0
+              // The last week or month is still being lived in, so its column
+              // is hatched: a short bar there means "not over yet", not "a bad
+              // stretch". A day needs no such caveat — today's count is today's.
+              var current = index === columns.length - 1
+              var classes = ['dtl-statsCol']
+              if (column.count === 0) classes.push('dtl-statsColEmpty')
+              if (current) classes.push('dtl-statsColNow')
+              if (current && column.unit !== 'day') classes.push('dtl-statsColPartial')
+              return h(
+                'div',
+                {
+                  key: column.key,
+                  className: classes.join(' '),
+                  'data-key': column.key,
+                  'data-count': column.count,
+                  'data-current': current ? 'true' : null,
+                  'data-partial': current && column.unit !== 'day' ? 'true' : null,
+                  title: tip,
+                },
+                h('span', {
+                  className: 'dtl-statsBar',
+                  style: { height: column.count === 0 ? '0%' : (ratio * 100).toFixed(1) + '%' },
+                }),
+              )
+            }),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'dtl-statsAxis', 'aria-hidden': 'true' },
+          columns.map(function (column, index) {
+            return h(
+              'span',
+              {
+                key: column.key,
+                className: index === columns.length - 1 ? 'dtl-statsLabel dtl-statsLabelNow' : 'dtl-statsLabel',
+              },
+              columnLabel(column, index === 0 ? null : columns[index - 1], columns, index, weekdays, months, t),
+            )
+          }),
+        ),
+      ),
+      h('p', { className: 'dtl-sr' }, t('statsAria', { total: summary.total, range: rangeLabel })),
+      summary.total === 0 ? h('p', { className: 'dtl-statsEmpty' }, t('statsEmpty')) : null,
+      h(
+        'dl',
+        { className: 'dtl-statsMetrics' },
+        h(StatMetric, { metric: 'total', label: t('statsTotal'), value: String(summary.total) }),
+        h(StatMetric, { metric: 'average', label: t('statsAverage'), value: averageText(summary.average) }),
+        h(StatMetric, {
+          metric: 'best',
+          label: unit === 'day' ? t('statsBestDay') : t('statsBest'),
+          value: String(summary.best),
+          hint: bestHint,
+        }),
+        h(StatMetric, {
+          metric: 'streak',
+          label: t('statsStreak'),
+          value: t('statsStreakDays', { n: summary.streak }),
+        }),
+      ),
+      h('p', { className: 'dtl-statsNote' }, t(STATS_UNIT[unit] || STATS_UNIT.day)),
+    )
+  }
+
   // ----------------------------------------------------------------- panel --
 
   /** The floating todo card, now the whole window. */
@@ -1413,6 +2046,15 @@
     var levelUp = levelUpState[0]
     var setLevelUp = levelUpState[1]
     var gainSeq = React.useRef(0)
+    // The statistics view is a place the panel can go, not a setting: it opens
+    // over the list and folds away again, so the panel always comes back up on
+    // the work instead of on a chart.
+    var statsState = React.useState(false)
+    var statsOpen = statsState[0]
+    var setStatsOpen = statsState[1]
+    var statsRangeState = React.useState('week')
+    var statsRange = statsRangeState[0]
+    var setStatsRange = statsRangeState[1]
 
     var dirty = React.useRef(false)
     var latest = React.useRef(data)
@@ -1527,6 +2169,18 @@
         flush()
       }
     }, [])
+
+    // Escape backs out of the statistics view, the same key that cancels an
+    // inline edit or a drag. Neither of those can be open while the chart is.
+    React.useEffect(function () {
+      if (!statsOpen) return undefined
+      var onKey = function (event) {
+        if (event.key !== 'Escape' || event.defaultPrevented) return
+        setStatsOpen(false)
+      }
+      window.addEventListener('keydown', onKey)
+      return function () { window.removeEventListener('keydown', onKey) }
+    }, [statsOpen])
 
     React.useEffect(function () {
       if (removed === null) return undefined
@@ -2127,6 +2781,7 @@
       collapsed ? 'dtl-collapsed' : '',
       dragging ? 'dtl-dragging' : '',
       dragSource !== null ? 'dtl-taskDragging' : '',
+      statsOpen ? 'dtl-cardStats' : '',
     ].filter(Boolean).join(' ')
 
     return h(
@@ -2143,6 +2798,7 @@
         // style themselves by tier, and so tests can read it without parsing.
         'data-level': progress.level,
         'data-xp': progress.xp,
+        'data-view': statsOpen ? 'stats' : 'list',
       },
       h('span', {
         className: 'dtl-probe',
@@ -2198,6 +2854,18 @@
         h(
           'span',
           { className: 'dtl-headActions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: statsOpen ? 'dtl-iconButton dtl-statsToggle dtl-iconOn' : 'dtl-iconButton dtl-statsToggle',
+              title: statsOpen ? t('statsClose') : t('statsOpen'),
+              'aria-label': statsOpen ? t('statsClose') : t('statsOpen'),
+              'aria-pressed': statsOpen,
+              onClick: function () { setStatsOpen(!statsOpen) },
+            },
+            h(ChartGlyph, { size: 14 }),
+          ),
           h(
             'button',
             {
@@ -2327,7 +2995,16 @@
                       t('retry'),
                     ),
                   )
-                : [
+                : statsOpen
+                  ? h(StatsPanel, {
+                      t: t,
+                      lang: lang,
+                      history: data.history,
+                      range: statsRange,
+                      onRange: setStatsRange,
+                      onClose: function () { setStatsOpen(false) },
+                    })
+                  : [
                     h(
                       'form',
                       { key: 'composer', className: 'dtl-form', onSubmit: addRoot },
