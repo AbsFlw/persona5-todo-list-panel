@@ -51,6 +51,27 @@ body {
   max-height: none;
 }
 
+/* The header carries five controls now (chart, pin, recenter, fold, grip) and
+   the summary line under the title was already using every pixel of its 384px.
+   Buy that space back from the chrome around the controls — slightly smaller
+   icon buttons, a narrower grip, a tighter gap — instead of from the summary,
+   which would otherwise end in an ellipsis as soon as the counts grow. */
+.dtl-head {
+  gap: 8px;
+  padding-right: 6px;
+}
+
+.dtl-headActions .dtl-iconButton {
+  width: 24px;
+  height: 24px;
+}
+
+.dtl-head .dtl-grip { width: 16px; }
+
+/* A hair less tracking on the summary line leaves room for a third digit or a
+   longer English word in the same space. */
+.dtl-head .dtl-headMeta { letter-spacing: 0.07em; }
+
 /* Pin toggle: the same icon button, filled red while the panel floats above
    every other app. */
 .dtl-iconButton.dtl-iconOn {

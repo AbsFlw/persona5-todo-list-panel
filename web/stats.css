@@ -163,6 +163,7 @@
 .dtl-statsCol[data-current='true'] .dtl-statsBar {
   background: linear-gradient(to top, var(--dtl-red), #ff5d64);
 }
+
 .dtl-statsColEmpty[data-current='true'] .dtl-statsBar {
   background: var(--dtl-red);
   height: 3px !important;
@@ -261,22 +262,3 @@
   border-left: 3px solid var(--dtl-red);
 }
 
-/* While the chart is up, the header toggle is the way out: keep it reading as
-   a pressed control even on the light paper, where the ink header is cream. */
-.dtl-statsToggle[aria-pressed='true'] {
-  color: var(--dtl-on-red);
-  background: var(--dtl-red);
-  border-color: var(--dtl-paper);
-}
-
-/* The toggle is a fifth control in a 384px header, and the summary line was
-   already using every pixel it had — "8 completed" would have ended in an
-   ellipsis. Buy those pixels back from the chrome around the controls rather
-   than from the summary: slightly smaller icon buttons, a narrower grip, and a
-   tighter header gap. The controls stay comfortably clickable at 24px. */
-.dtl-head { gap: 8px; padding-right: 6px; }
-.dtl-headActions .dtl-iconButton { width: 24px; height: 24px; }
-.dtl-head .dtl-grip { width: 16px; }
-/* A hair less tracking on the summary line leaves room for a third digit or a
-   long English word inside the same space. */
-.dtl-head .dtl-headMeta { letter-spacing: 0.07em; }

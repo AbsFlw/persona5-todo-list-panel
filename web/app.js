@@ -88,35 +88,31 @@
     retry: 'Retry',
     pinOn: 'Always on top',
     pinOff: 'Stop floating above other apps',
-    stats: 'Stats',
     statsOpen: 'Completion stats',
     statsClose: 'Back to the list',
     statsBack: 'List',
     statsHeading: 'Completions',
-    statsAria: 'Completion stats: {total} completed in the last {range}.',
+    statsAria: '{total} completed in this range ({range}).',
     rangeWeek: '7 days',
     rangeMonth: '1 month',
     rangeHalf: '6 months',
     rangeYear: '1 year',
-    rangeWindow: 'last {range}',
     statsPerDay: 'Per day',
     statsPerWeek: 'Per week',
     statsPerMonth: 'Per month',
     statsTotal: 'Total',
-    statsAverage: 'Average',
+    statsAverage: 'Daily avg',
     statsBest: 'Best',
     statsBestDay: 'Best day',
     statsStreak: 'Streak',
     statsStreakDays: '{n} d',
-    statsCount: '{n} done',
     statsEmpty: 'Nothing completed yet. Finish a task and the first bar appears.',
+    statsEmptyRange: 'Nothing completed in this window yet.',
     statsToday: 'Today',
-    statsThisWeek: 'This week',
+    statsRecentWeek: 'Last 7 days',
     statsDayTip: '{date} · {n} done',
     statsSpanTip: '{from} – {to} · {n} done',
     statsMonthTip: '{month} · {n} done',
-    pairFrom: '{a} – {b}',
-    pairAnd: '{a} and {b}',
     weekdayShort: 'Sun Mon Tue Wed Thu Fri Sat',
     monthShort: 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
     dateShort: '{month} {day}',
@@ -185,17 +181,15 @@
     retry: '重试',
     pinOn: '置顶：悬浮在所有 App 之上',
     pinOff: '取消置顶',
-    stats: '统计',
     statsOpen: '完成统计',
     statsClose: '返回待办列表',
     statsBack: '列表',
     statsHeading: '完成情况',
-    statsAria: '完成统计：最近 {range}完成 {total} 项。',
+    statsAria: '完成统计：{range}内完成 {total} 项。',
     rangeWeek: '7 天',
     rangeMonth: '1 个月',
     rangeHalf: '6 个月',
     rangeYear: '1 年',
-    rangeWindow: '最近 {range}',
     statsPerDay: '按天统计',
     statsPerWeek: '按周统计',
     statsPerMonth: '按月统计',
@@ -205,15 +199,13 @@
     statsBestDay: '最高单日',
     statsStreak: '连续',
     statsStreakDays: '{n} 天',
-    statsCount: '{n} 项',
     statsEmpty: '还没有完成记录。完成一项待办，这里就会长出第一根柱子。',
+    statsEmptyRange: '这个区间内还没有完成记录。',
     statsToday: '今天',
-    statsThisWeek: '本周',
+    statsRecentWeek: '最近 7 天',
     statsDayTip: '{date} · 完成 {n} 项',
     statsSpanTip: '{from} 到 {to} · 完成 {n} 项',
     statsMonthTip: '{month} · 完成 {n} 项',
-    pairFrom: '{a} 至 {b}',
-    pairAnd: '{a} {b}',
     weekdayShort: '周日 周一 周二 周三 周四 周五 周六',
     monthShort: '1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月',
     dateShort: '{month}{day}日',
@@ -674,13 +666,22 @@
 
   /**
    * Whether a stored value is an actual tally rather than a missing field.
+   *
    * An empty object still counts: the user may simply have never finished
-   * anything, and re-deriving then would be harmless but pointless churn.
+   * anything, and re-deriving then would be harmless but pointless churn. An
+   * object with keys but not one dated key is not a tally — that is a
+   * corrupted field, and backfilling from the archive is the better answer.
    * @param {unknown} value
    * @returns {boolean}
    */
   function isTally(value) {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+    var keys = Object.keys(value)
+    if (keys.length === 0) return true
+    for (var i = 0; i < keys.length; i += 1) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(keys[i])) return true
+    }
+    return false
   }
 
   /**
@@ -788,6 +789,13 @@
     return next
   }
 
+  /** @param {Date} [now] @returns {number} milliseconds until the next local midnight. */
+  function msUntilTomorrow(now) {
+    var current = now === undefined ? new Date() : now
+    var tomorrow = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1)
+    return Math.max(1000, tomorrow.getTime() - current.getTime())
+  }
+
   /** @param {Date} start @param {Date} end @returns {number} whole days covered, inclusive. */
   function daysBetween(start, end) {
     return Math.round((startOfDay(end).getTime() - startOfDay(start).getTime()) / 86400000) + 1
@@ -871,19 +879,28 @@
   function statsSummary(history, columns, now) {
     var total = 0
     var best = 0
-    var bestStart = null
+    var bestColumn = null
     for (var i = 0; i < columns.length; i += 1) {
       total += columns[i].count
       if (columns[i].count > best) {
         best = columns[i].count
-        bestStart = columns[i].start
+        bestColumn = columns[i]
       }
     }
-    var days = columns.length === 0 ? 0 : daysBetween(columns[0].start, columns[columns.length - 1].end)
+    // Only count days that have happened: a month bucket holds the whole
+    // month, so dividing by the full calendar span would water the average
+    // down with the days still ahead of us.
+    var today = startOfDay(now === undefined ? new Date() : now)
+    var days = 0
+    if (columns.length > 0) {
+      var first = columns[0].start
+      var last = columns[columns.length - 1].end
+      days = daysBetween(first, last > today ? today : last)
+    }
     return {
       total: total,
       best: best,
-      bestStart: bestStart,
+      bestColumn: bestColumn,
       average: days > 0 ? total / days : 0,
       days: days,
       streak: streakOf(history, now),
@@ -943,9 +960,9 @@
   function columnLabel(column, previous, columns, index, weekdays, months, t) {
     if (column.unit === 'month') return months[column.start.getMonth()]
     if (column.unit === 'week') {
-      // The week we are standing in is hatched in the plot, so name it here
-      // too: it is the one column whose label is a state, not a date.
-      if (index === columns.length - 1) return t('statsThisWeek')
+      // The last column is a trailing seven days rather than a named week, so
+      // it says so instead of borrowing a month name it does not belong to.
+      if (index === columns.length - 1) return t('statsRecentWeek')
       if (index === 0) return months[column.end.getMonth()]
       if (previous !== null && previous.end.getMonth() !== column.end.getMonth()) {
         return months[column.end.getMonth()]
@@ -1858,7 +1875,10 @@
     var peak = summary.best
     var unit = columns.length === 0 ? 'day' : columns[0].unit
     var rangeLabel = t(STATS_LABEL[props.range] || STATS_LABEL.week)
-    var bestHint = summary.bestStart === null ? null : dayText(summary.bestStart, months, t)
+    var bestHint = summary.bestColumn === null ? null : columnTip(summary.bestColumn, months, t)
+    // "Nothing yet" and "nothing in this window" are different statements: a
+    // week with no work in it says nothing about the six months behind it.
+    var emptyCopy = historyDays(historyValue(props.history)) === 0 ? t('statsEmpty') : t('statsEmptyRange')
 
     return h(
       'div',
@@ -1870,7 +1890,7 @@
           'h2',
           { className: 'dtl-blockTitle' },
           h('span', { className: 'dtl-blockMark', 'aria-hidden': true }),
-          h('span', null, t('statsOpen')),
+          h('span', null, t('statsHeading')),
           h('span', { className: 'dtl-count', 'data-total': summary.total }, summary.total),
         ),
         h('span', { className: 'dtl-rule', 'aria-hidden': true }),
@@ -1886,9 +1906,12 @@
           h('span', null, t('statsBack')),
         ),
       ),
+      // A group of pressed buttons rather than a tab widget: this is a filter
+      // over one chart, not two panels taking turns, and announcing tabs
+      // without a tabpanel would promise a structure that is not there.
       h(
         'div',
-        { className: 'dtl-statsTabs', role: 'tablist', 'aria-label': t('statsOpen') },
+        { className: 'dtl-statsTabs', role: 'group', 'aria-label': t('statsOpen') },
         STATS_ORDER.map(function (key) {
           var active = key === props.range
           return h(
@@ -1896,10 +1919,9 @@
             {
               key: key,
               type: 'button',
-              role: 'tab',
               className: active ? 'dtl-statsTab dtl-statsTabOn' : 'dtl-statsTab',
               'data-range': key,
-              'aria-selected': active,
+              'aria-pressed': active,
               onClick: function () { props.onRange(key) },
             },
             t(STATS_LABEL[key]),
@@ -1920,13 +1942,13 @@
             columns.map(function (column, index) {
               var tip = columnTip(column, months, t)
               var ratio = peak > 0 ? column.count / peak : 0
-              // The last week or month is still being lived in, so its column
-              // is hatched: a short bar there means "not over yet", not "a bad
-              // stretch". A day needs no such caveat — today's count is today's.
+              // The last bucket is the one being lived in — this month is a
+              // third over, the trailing seven days still contain today — so it
+              // is hatched: a short bar there means "still counting", not "a bad
+              // stretch". A single day needs no such caveat.
               var current = index === columns.length - 1
               var classes = ['dtl-statsCol']
               if (column.count === 0) classes.push('dtl-statsColEmpty')
-              if (current) classes.push('dtl-statsColNow')
               if (current && column.unit !== 'day') classes.push('dtl-statsColPartial')
               return h(
                 'div',
@@ -1963,7 +1985,7 @@
         ),
       ),
       h('p', { className: 'dtl-sr' }, t('statsAria', { total: summary.total, range: rangeLabel })),
-      summary.total === 0 ? h('p', { className: 'dtl-statsEmpty' }, t('statsEmpty')) : null,
+      summary.total === 0 ? h('p', { className: 'dtl-statsEmpty' }, emptyCopy) : null,
       h(
         'dl',
         { className: 'dtl-statsMetrics' },
@@ -2055,6 +2077,10 @@
     var statsRangeState = React.useState('week')
     var statsRange = statsRangeState[0]
     var setStatsRange = statsRangeState[1]
+    // Bumped at midnight so the chart re-cuts its window on the new day.
+    var statsClockState = React.useState(0)
+    var statsClock = statsClockState[0]
+    var setStatsClock = statsClockState[1]
 
     var dirty = React.useRef(false)
     var latest = React.useRef(data)
@@ -2065,6 +2091,9 @@
     var taskDragRef = React.useRef(null)
     var loadedRef = React.useRef(false)
     var collapseCommand = React.useRef(null)
+    var statsToggleRef = React.useRef(null)
+    /** Where the list was scrolled to when the chart took the floor. */
+    var scrollMemory = React.useRef(0)
 
     latest.current = data
 
@@ -2170,17 +2199,57 @@
       }
     }, [])
 
+    var closeStats = React.useCallback(function () {
+      setStatsOpen(false)
+      // The button that was pressed disappears with the view, which would drop
+      // the caret to <body>. The toggle is in the header and always mounted, so
+      // land it there — once now, and once after React has unmounted the view,
+      // because a removed focused element hands focus to the document.
+      var refocus = function () {
+        if (statsToggleRef.current !== null) statsToggleRef.current.focus()
+      }
+      refocus()
+      window.requestAnimationFrame(refocus)
+    }, [])
+
+    var toggleStats = React.useCallback(function () {
+      if (statsOpen) {
+        closeStats()
+        return
+      }
+      // Opening the chart unmounts the list, so remember the scroll offset
+      // here and put the list back where it was on the way out.
+      if (scrollRef.current !== null) scrollMemory.current = scrollRef.current.scrollTop
+      setStatsOpen(true)
+    }, [statsOpen, closeStats])
+
     // Escape backs out of the statistics view, the same key that cancels an
     // inline edit or a drag. Neither of those can be open while the chart is.
     React.useEffect(function () {
       if (!statsOpen) return undefined
       var onKey = function (event) {
         if (event.key !== 'Escape' || event.defaultPrevented) return
-        setStatsOpen(false)
+        closeStats()
       }
       window.addEventListener('keydown', onKey)
       return function () { window.removeEventListener('keydown', onKey) }
+    }, [statsOpen, closeStats])
+
+    // Restore the list's scroll position once it is back on screen.
+    React.useLayoutEffect(function () {
+      if (statsOpen) return
+      var node = scrollRef.current
+      if (node !== null && scrollMemory.current > 0) node.scrollTop = scrollMemory.current
     }, [statsOpen])
+
+    // A panel left open across midnight would otherwise keep yesterday's
+    // window: re-render once the local day actually turns over.
+    React.useEffect(function () {
+      if (!statsOpen) return undefined
+      var timer = window.setTimeout(function () { setStatsClock(function (value) { return value + 1 }) },
+        msUntilTomorrow())
+      return function () { window.clearTimeout(timer) }
+    }, [statsOpen, statsClock])
 
     React.useEffect(function () {
       if (removed === null) return undefined
@@ -2781,7 +2850,6 @@
       collapsed ? 'dtl-collapsed' : '',
       dragging ? 'dtl-dragging' : '',
       dragSource !== null ? 'dtl-taskDragging' : '',
-      statsOpen ? 'dtl-cardStats' : '',
     ].filter(Boolean).join(' ')
 
     return h(
@@ -2858,11 +2926,14 @@
             'button',
             {
               type: 'button',
+              ref: statsToggleRef,
               className: statsOpen ? 'dtl-iconButton dtl-statsToggle dtl-iconOn' : 'dtl-iconButton dtl-statsToggle',
+              // The name stays put so "pressed" means something; the tooltip
+              // carries what pressing it will do next.
               title: statsOpen ? t('statsClose') : t('statsOpen'),
-              'aria-label': statsOpen ? t('statsClose') : t('statsOpen'),
+              'aria-label': t('statsOpen'),
               'aria-pressed': statsOpen,
-              onClick: function () { setStatsOpen(!statsOpen) },
+              onClick: toggleStats,
             },
             h(ChartGlyph, { size: 14 }),
           ),
@@ -3002,7 +3073,7 @@
                       history: data.history,
                       range: statsRange,
                       onRange: setStatsRange,
-                      onClose: function () { setStatsOpen(false) },
+                      onClose: closeStats,
                     })
                   : [
                     h(

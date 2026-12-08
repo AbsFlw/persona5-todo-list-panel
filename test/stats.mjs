@@ -250,7 +250,7 @@ const page = {
         metrics,
         tabs: [...document.querySelectorAll('.dtl-statsTab')].map((el) => ({
           range: el.getAttribute('data-range'),
-          selected: el.getAttribute('aria-selected'),
+          pressed: el.getAttribute('aria-pressed'),
           text: el.textContent,
         })),
         activeTab: active === null ? null : active.getAttribute('data-range'),
@@ -384,11 +384,30 @@ const flow = {
       await page.screenshot('stats-empty.png')
     })
 
-    await test('the four ranges are offered as tabs', async () => {
+    await test('the four ranges are offered as buttons', async () => {
       const view = await page.statsView()
-      assertEqual(view.tabs.map((tab) => tab.text), ['7 天', '1 个月', '6 个月', '1 年'], 'the tab labels')
-      assertEqual(view.tabs.map((tab) => tab.range), ['week', 'month', 'half', 'year'], 'the tab ranges')
-      assertEqual(view.tabs.map((tab) => tab.selected), ['true', 'false', 'false', 'false'], 'the selection')
+      assertEqual(view.tabs.map((tab) => tab.text), ['7 天', '1 个月', '6 个月', '1 年'], 'the range labels')
+      assertEqual(view.tabs.map((tab) => tab.range), ['week', 'month', 'half', 'year'], 'the range keys')
+      assertEqual(view.tabs.map((tab) => tab.pressed), ['true', 'false', 'false', 'false'], 'the pressed state')
+      // The group is announced as a group of pressed buttons, not as a tab set
+      // with no tabpanel behind it.
+      const aria = await page.client.evaluate(`
+        const group = document.querySelector('.dtl-statsTabs')
+        return { role: group.getAttribute('role'), tabs: document.querySelectorAll('[role="tab"]').length }
+      `)
+      assertEqual(aria.role, 'group', 'the range group role')
+      assertEqual(aria.tabs, 0, 'no half-built tab widgets')
+    })
+
+    await test('the toggle keeps one name while it reports its state', async () => {
+      const view = await page.statsView()
+      assertEqual(view.toggle, 'true', 'the toggle is pressed while the chart is up')
+      const label = await page.client.evaluate(`
+        const button = document.querySelector('.dtl-statsToggle')
+        return { aria: button.getAttribute('aria-label'), title: button.getAttribute('title') }
+      `)
+      assertEqual(label.aria, '完成统计', 'the accessible name stays put')
+      assertEqual(label.title, '返回待办列表', 'the tooltip says what pressing does')
     })
 
     await test('backing out of the chart returns to the list', async () => {
@@ -521,7 +540,7 @@ const flow = {
       assertEqual(view.unit, 'week', 'one column per week')
       assertEqual(view.total, 11, 'the six month window holds the 40-day-old work too')
       assertEqual(view.columns[25].partial, 'true', 'the week we are in is hatched')
-      assertEqual(view.labels[25], '本周', 'the current week is named on the axis')
+      assertEqual(view.labels[25], '最近 7 天', 'the trailing week is named on the axis')
       assertEqual(view.metrics.best, '5', 'the best week')
       assert(view.labels.filter((label) => label !== '').length >= 5, 'the axis names the months it crosses')
       await page.screenshot('stats-half.png')
@@ -569,6 +588,71 @@ const flow = {
       `)
       assert(spoken !== null && spoken.includes('完成'), `unexpected spoken summary: ${spoken}`)
       assert(spoken.includes('6'), `the spoken summary should carry the total: ${spoken}`)
+    })
+
+    // ------------------------------------------------- empty windows & focus --
+
+    await page.load(documentWith([node('empty', 'Nothing lately')], {
+      // Work exists, but not in the last week: the chart must say "nothing in
+      // this window", not "you have never finished anything".
+      history: { [dayKey(40)]: 5 },
+      xp: 5,
+    }))
+    await page.openStats()
+
+    await test('an empty window says so without denying the whole history', async () => {
+      const week = await page.statsView()
+      assertEqual(week.total, 0, 'the last week is empty')
+      assertEqual(week.empty, '这个区间内还没有完成记录。', 'the window-specific empty copy')
+      await page.selectRange('half')
+      const half = await page.statsView()
+      assertEqual(half.total, 5, 'the six month window still sees the work')
+      assertEqual(half.empty, null, 'a window with data needs no message')
+    })
+
+    await test('the best bucket is named by its whole span, not its first day', async () => {
+      const view = await page.statsView()
+      const best = await page.client.evaluate(`
+        const el = document.querySelector('[data-metric="best"]')
+        return el === null ? null : el.getAttribute('title')
+      `)
+      assert(best !== null, 'the best read-out has no tooltip')
+      assert(best.includes('完成 5 项'), `unexpected best tooltip: ${best}`)
+      assert(best.includes('到'), `the best tooltip should name a span: ${best}`)
+      assertEqual(view.metrics.best, '5', 'the best read-out')
+    })
+
+    await test('closing the chart leaves the caret on the toggle', async () => {
+      await page.client.evaluate(`
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        return true
+      `)
+      await page.waitFor("document.querySelector('.dtl-stats') === null", 'the chart to close')
+      // React unmounts the view a frame later, so give the refocus a moment.
+      await page.waitFor("document.activeElement && String(document.activeElement.className).includes('dtl-statsToggle')",
+        'focus to land on the toggle', 1500)
+      const focus = await page.client.evaluate(`
+        const active = document.activeElement
+        return active === null ? null : active.className
+      `)
+      assert(typeof focus === 'string' && focus.includes('dtl-statsToggle'),
+        `focus should land back on the toggle, got ${focus}`)
+    })
+
+    await test('coming back from the chart keeps the scroll position', async () => {
+      // A list long enough to scroll, so the round trip is observable.
+      const tasks = Array.from({ length: 30 }, (_, index) => node(`s${index}`, `Task ${index + 1}`))
+      await page.load(documentWith(tasks, { history: { [dayKey(0)]: 1 }, xp: 1 }))
+      const scrolled = await page.client.evaluate(`
+        const list = document.querySelector('.dtl-scroll')
+        list.scrollTop = 240
+        return list.scrollTop
+      `)
+      assert(scrolled > 100, `the list did not scroll: ${scrolled}`)
+      await page.openStats()
+      await page.closeStats()
+      const restored = await page.client.evaluate(`return document.querySelector('.dtl-scroll').scrollTop`)
+      assert(Math.abs(restored - scrolled) < 4, `the scroll position was lost: ${scrolled} -> ${restored}`)
     })
 
     // ------------------------------------------------------------- backfill --
@@ -682,7 +766,7 @@ const flow = {
       const labels = await page.client.evaluate(`
         return [...document.querySelectorAll('.dtl-statsMetricLabel')].map((el) => el.textContent)
       `)
-      assertEqual(labels, ['Total', 'Average', 'Best day', 'Streak'], 'the English metric labels')
+      assertEqual(labels, ['Total', 'Daily avg', 'Best day', 'Streak'], 'the English metric labels')
       await page.screenshot('stats-english.png')
       await page.client.evaluate(`window.__todo.apply({ lang: 'zh' }); return true`)
     })
