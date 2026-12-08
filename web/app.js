@@ -71,6 +71,7 @@
     doingTag: 'DOING',
     markDoing: 'Mark as in progress',
     clearDoing: 'Clear in-progress mark',
+    doingDerived: 'Decided by its subtasks: on while a subtask is in progress',
     summaryDoing: '{pending} open · {doing} doing · {done} completed',
     loadError: 'Could not load the todo list',
     retry: 'Retry',
@@ -123,6 +124,7 @@
     doingTag: '进行中',
     markDoing: '标记为进行中',
     clearDoing: '取消进行中',
+    doingDerived: '由子任务决定：任一子任务进行中时自动标记',
     summaryDoing: '{pending} 项待办 · {doing} 项进行中 · {done} 项已完成',
     loadError: '待办清单加载失败',
     retry: '重试',
@@ -317,15 +319,27 @@
   /**
    * Accept the pre-floating v1 document too, so importing an older file still
    * keeps its tasks.
+   *
+   * The second half of the result says whether the derived DOING rule had to
+   * repair the document on the way in, so the caller can write the fix back
+   * instead of repairing it again on every launch.
    * @param {unknown} value
+   * @returns {{ state: {version: number, tasks: any[], completed: any[], collapsed: boolean}, repaired: boolean }}
    */
   function normalizeState(value) {
     var source = typeof value === 'object' && value !== null ? value : {}
+    var tasks = Array.isArray(source.tasks) ? source.tasks.map(normalizeNode).filter(Boolean) : []
+    // A document saved before the derived-parent rule (or by the plugin, which
+    // knows nothing about it) may carry a parent mark that no subtask backs.
+    var synced = syncDoing(tasks)
     return {
-      version: 2,
-      tasks: Array.isArray(source.tasks) ? source.tasks.map(normalizeNode).filter(Boolean) : [],
-      completed: Array.isArray(source.completed) ? source.completed.map(normalizeEntry).filter(Boolean) : [],
-      collapsed: source.collapsed === true,
+      state: {
+        version: 2,
+        tasks: synced,
+        completed: Array.isArray(source.completed) ? source.completed.map(normalizeEntry).filter(Boolean) : [],
+        collapsed: source.collapsed === true,
+      },
+      repaired: synced !== tasks,
     }
   }
 
@@ -342,14 +356,93 @@
     return total
   }
 
-  /** @param {any[]} nodes @returns {number} tasks marked as in progress, at any depth. */
+  /**
+   * Tasks the user actually marked as in progress.
+   *
+   * A task that has subtasks does not own its mark (see `syncDoing`), so
+   * counting every in-progress row would count the same piece of work once per
+   * level of nesting. Only the subtask-less rows carry a mark of their own.
+   * @param {any[]} nodes @returns {number} manual in-progress marks, at any depth.
+   */
   function countDoing(nodes) {
     var total = 0
     for (var i = 0; i < nodes.length; i += 1) {
-      if (nodes[i].doing === true) total += 1
-      total += countDoing(nodes[i].children)
+      var node = nodes[i]
+      if (node.children.length === 0) {
+        if (node.doing === true) total += 1
+      } else {
+        total += countDoing(node.children)
+      }
     }
     return total
+  }
+
+  /**
+   * Rebuild the DOING invariant over a task tree.
+   *
+   * A task with subtasks is in progress exactly when one of its subtasks is:
+   * the flag is derived from the row below, never decided by the row itself.
+   * That makes the state travel both ways — lightning up a deep subtask marks
+   * every ancestor that contains it, and the moment the last subtask stops,
+   * the parents stop with it. Subtask-less tasks are the only place the mark is
+   * set by hand, so their flag is left exactly as it is.
+   *
+   * Returns the same array when nothing changed, so callers can skip a render.
+   * @param {any[]} nodes
+   * @returns {any[]}
+   */
+  function syncDoing(nodes) {
+    var changed = false
+    var next = nodes.map(function (node) {
+      if (node.children.length === 0) return node
+      var children = syncDoing(node.children)
+      var doing = children.some(function (child) { return child.doing === true })
+      if (children === node.children && doing === (node.doing === true)) return node
+      changed = true
+      return { ...node, children: children, doing: doing }
+    })
+    return changed ? next : nodes
+  }
+
+  /** @param {any[]} nodes @returns {Set<string>} the ids of the tasks that hold subtasks. */
+  function parentIds(nodes) {
+    var ids = new Set()
+    var walk = function (list) {
+      for (var i = 0; i < list.length; i += 1) {
+        if (list[i].children.length === 0) continue
+        ids.add(list[i].id)
+        walk(list[i].children)
+      }
+    }
+    walk(nodes)
+    return ids
+  }
+
+  /**
+   * Drop the marks that a task inherited only because it was a container.
+   *
+   * A task whose last subtask leaves (completed, deleted, or dragged elsewhere)
+   * becomes a plain task. Its mark came from the subtask that left, so keeping
+   * it would be a phantom: the user never pressed the DOING control on that row.
+   * Run before `syncDoing`, so ancestors re-derive from the cleaned tree.
+   * @param {any[]} nodes the tree after the edit
+   * @param {Set<string>} wasParent ids of the tasks that held subtasks before it
+   * @returns {any[]}
+   */
+  function dropInheritedMarks(nodes, wasParent) {
+    var changed = false
+    var next = nodes.map(function (node) {
+      if (node.children.length > 0) {
+        var children = dropInheritedMarks(node.children, wasParent)
+        if (children === node.children) return node
+        changed = true
+        return { ...node, children: children }
+      }
+      if (node.doing !== true || !wasParent.has(node.id)) return node
+      changed = true
+      return { ...node, doing: false }
+    })
+    return changed ? next : nodes
   }
 
   /** @param {number} n @returns {string} a subtask count with a real singular form. */
@@ -1025,20 +1118,44 @@
             h(
               'div',
               { className: 'dtl-actions' },
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: doing
-                    ? 'dtl-action dtl-actionDoing dtl-actionDoingOn'
-                    : 'dtl-action dtl-actionDoing',
-                  title: doing ? t('clearDoing') : t('markDoing'),
-                  'aria-label': doing ? t('clearDoing') : t('markDoing'),
-                  'aria-pressed': doing,
-                  onClick: function () { shared.onToggleDoing(node.id) },
-                },
-                h(DoingGlyph, { size: 13 }),
-              ),
+              // A task with subtasks mirrors them, so its mark is a readout, not
+              // a switch: it lights up on its own and pressing it does nothing.
+              hasChildren
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: [
+                        'dtl-action',
+                        'dtl-actionDoing',
+                        'dtl-actionDoingDerived',
+                        doing ? 'dtl-actionDoingDerivedOn' : '',
+                      ].filter(Boolean).join(' '),
+                      title: t('doingDerived'),
+                      'aria-label': t('doingDerived'),
+                      'aria-pressed': doing,
+                      'aria-disabled': true,
+                      // Out of the tab order: a control that cannot act must not
+                      // pretend it can be operated from the keyboard.
+                      tabIndex: -1,
+                      'data-doing-derived': 'true',
+                    },
+                    h(DoingGlyph, { size: 13 }),
+                  )
+                : h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: doing
+                        ? 'dtl-action dtl-actionDoing dtl-actionDoingOn'
+                        : 'dtl-action dtl-actionDoing',
+                      title: doing ? t('clearDoing') : t('markDoing'),
+                      'aria-label': doing ? t('clearDoing') : t('markDoing'),
+                      'aria-pressed': doing,
+                      onClick: function () { shared.onToggleDoing(node.id) },
+                    },
+                    h(DoingGlyph, { size: 13 }),
+                  ),
               h(
                 'button',
                 {
@@ -1158,9 +1275,20 @@
 
     latest.current = data
 
+    // Every tree mutation goes through here, so the derived-parent invariant is
+    // restored once, after the edit, instead of inside each operation: adding,
+    // completing, deleting, undoing, renaming or nesting a task all keep
+    // "parent is in progress iff a subtask is" true in the same commit. A task
+    // that lost its last subtask gives its inherited mark back first, so the
+    // ancestors above it re-derive from a clean tree.
     var commit = React.useCallback(function (updater) {
       dirty.current = true
-      setData(updater)
+      setData(function (current) {
+        var next = updater(current)
+        if (next === current) return current
+        var tasks = syncDoing(dropInheritedMarks(next.tasks, parentIds(current.tasks)))
+        return tasks === next.tasks ? next : { ...next, tasks: tasks }
+      })
     }, [])
 
     // Native pushes configuration (appearance, pin state, language).
@@ -1187,7 +1315,11 @@
       var stop = native.onState(function (value) {
         if (loadedRef.current) return
         loadedRef.current = true
-        setData(normalizeState(value))
+        var opened = normalizeState(value)
+        // A repair made on load is a real change: write it back so the file on
+        // disk obeys the same rule as the screen instead of drifting.
+        if (opened.repaired) dirty.current = true
+        setData(opened.state)
         setSaveError(false)
         setPhase('ready')
       })
@@ -1466,8 +1598,17 @@
       })
     }
 
-    /** Flip one task between "waiting" and "in progress". */
+    /**
+     * Flip one task between "waiting" and "in progress".
+     *
+     * Only a task without subtasks can be flipped: a task with subtasks mirrors
+     * its children, so its mark belongs to them. The button is rendered as a
+     * readout for those rows; this guard keeps the keyboard and any direct call
+     * from pretending otherwise.
+     */
     var toggleDoing = function (id) {
+      var found = findNode(latest.current.tasks, id)
+      if (found === null || found.node.children.length > 0) return
       commit(function (current) {
         return {
           ...current,

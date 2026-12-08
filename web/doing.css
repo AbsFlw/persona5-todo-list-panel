@@ -78,6 +78,39 @@
   background: var(--dtl-red-deep);
 }
 
+/* A task that has subtasks does not own its mark: it mirrors the subtasks, so
+   this one is a status readout rather than a control. It keeps the same glyph
+   in the same slot but wears an outline plate instead of the red "on" plate a
+   pressable button wears, and it never answers the pointer: no hover fill, no
+   lift, default cursor. The row itself still shows the DOING tag, which is
+   where the state really lives for a parent. */
+.dtl-actionDoingDerived {
+  cursor: default;
+  color: color-mix(in srgb, var(--dtl-red) 45%, var(--dtl-dim));
+  border-color: color-mix(in srgb, var(--dtl-ink) 20%, transparent);
+}
+
+.dtl-actionDoingDerived:hover {
+  color: color-mix(in srgb, var(--dtl-red) 45%, var(--dtl-dim));
+  background: transparent;
+  border-color: color-mix(in srgb, var(--dtl-ink) 20%, transparent);
+  transform: none;
+}
+
+/* Work in flight below this row: the outline turns red, never filled. */
+.dtl-actionDoingDerivedOn {
+  color: var(--dtl-red);
+  border-color: var(--dtl-red);
+  background: transparent;
+}
+
+.dtl-actionDoingDerivedOn:hover {
+  color: var(--dtl-red);
+  background: transparent;
+  border-color: var(--dtl-red);
+  transform: none;
+}
+
 /* While folded, a quiet red pulse is the only sign that work is in flight. */
 .dtl-doingDot {
   display: block;

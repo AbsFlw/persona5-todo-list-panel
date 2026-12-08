@@ -15,7 +15,7 @@ cd "$(dirname "$0")"
 APP_NAME="Todo List"
 EXECUTABLE="TodoList"
 BUNDLE_ID="local.todolist.panel"
-VERSION="1.2.0"
+VERSION="1.3.0"
 DEPLOYMENT_TARGET="12.0"
 
 BUILD_DIR="build"
