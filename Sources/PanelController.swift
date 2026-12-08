@@ -329,7 +329,11 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
                 x: store.double(forKey: Prefs.frameX),
                 y: store.double(forKey: Prefs.frameY),
                 width: max(140, store.double(forKey: Prefs.frameW)),
-                height: max(80, store.double(forKey: Prefs.frameH))
+                // The folded badge is 60pt of card + 14pt of shadow padding, so a
+                // larger floor would grow the window on every launch and, because
+                // growth keeps the top edge, walk the panel up the screen 6pt at a
+                // time. Keep the floor at or below the folded height.
+                height: max(70, store.double(forKey: Prefs.frameH))
             )
             // Only restore a frame that still lands on a connected display.
             if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {

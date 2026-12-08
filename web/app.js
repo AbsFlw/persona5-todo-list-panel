@@ -51,7 +51,16 @@
     loading: 'Loading…',
     collapse: 'Collapse',
     expand: 'Expand',
-    dragHint: 'Drag to move',
+    dragHint: 'Drag the header to move the window',
+    dragToNest: 'Drop it on another task to nest it',
+    nestInto: 'Nest under “{target}”',
+    nestBlocked: 'Cannot nest inside its own subtask',
+    alreadyChild: 'Already a subtask of this task',
+    moveToRoot: 'Move to the top level',
+    moveToRootHint: 'Drop for top level',
+    alreadyRoot: 'Already at the top level',
+    moved: 'Moved “{title}” under “{target}”',
+    movedRoot: 'Moved “{title}” to the top level',
     resetPosition: 'Recenter on screen',
     childOne: '1 subtask',
     collapseSubtasks: 'Collapse subtasks',
@@ -94,7 +103,16 @@
     loading: '加载中…',
     collapse: '收起',
     expand: '展开',
-    dragHint: '拖动可移动',
+    dragHint: '拖动标题栏移动窗口',
+    dragToNest: '拖到另一个任务上，成为它的子任务',
+    nestInto: '成为「{target}」的子任务',
+    nestBlocked: '不能移到自身或其子任务下',
+    alreadyChild: '已经在这个任务下了',
+    moveToRoot: '移到顶层',
+    moveToRootHint: '拖到这里移到顶层',
+    alreadyRoot: '已在顶层',
+    moved: '已将「{title}」移到「{target}」下',
+    movedRoot: '已将「{title}」移回顶层',
     resetPosition: '回到屏幕中央',
     childOne: '1 个子任务',
     collapseSubtasks: '收起子任务',
@@ -513,6 +531,69 @@
     return { tasks: tasks, completed: state.completed.filter(function (item) { return item !== entry }) }
   }
 
+  /**
+   * Why `id` cannot become a child of `targetId`, or null when it can. The
+   * distinction matters on screen: a cycle is a refusal, while a task that is
+   * already the target's last child is only a no-op.
+   * @param {any[]} tasks
+   * @param {string} id
+   * @param {string} targetId
+   * @returns {'self' | 'descendant' | 'already' | 'missing' | null}
+   */
+  function nestBlockReason(tasks, id, targetId) {
+    if (id === targetId) return 'self'
+    var source = findNode(tasks, id)
+    if (source === null) return 'missing'
+    if (findNode(tasks, targetId) === null) return 'missing'
+    if (findNode(source.node.children, targetId) !== null) return 'descendant'
+    var parent = source.trail.length > 0 ? source.trail[source.trail.length - 1] : null
+    if (parent !== null && parent.id === targetId
+        && parent.children[parent.children.length - 1].id === id) return 'already'
+    return null
+  }
+
+  /** @param {any[]} tasks @param {string} id @param {string} targetId @returns {boolean} */
+  function canNest(tasks, id, targetId) {
+    return nestBlockReason(tasks, id, targetId) === null
+  }
+
+  /**
+   * Move one task under another, or back to the top level when `targetId` is
+   * null. Returns where the task came from so the panel can offer an undo, and
+   * null when the move is impossible or would change nothing.
+   * @param {any[]} tasks
+   * @param {string} id
+   * @param {string | null} targetId
+   * @returns {{tasks: any[], fromParentId: string | null, fromIndex: number, node: any} | null}
+   */
+  function moveNode(tasks, id, targetId) {
+    if (targetId === null) {
+      var source = findNode(tasks, id)
+      // Only a subtask can move up; a top-level task is already where it belongs.
+      if (source === null || source.trail.length === 0) return null
+    } else if (!canNest(tasks, id, targetId)) {
+      return null
+    }
+    var extracted = extractNode(tasks, id)
+    if (extracted.node === null) return null
+    if (targetId === null) {
+      return {
+        tasks: extracted.nodes.concat(extracted.node),
+        fromParentId: extracted.parentId,
+        fromIndex: extracted.index,
+        node: extracted.node,
+      }
+    }
+    var placed = false
+    var next = replaceNode(extracted.nodes, targetId, function (parent) {
+      placed = true
+      // Dropping unfolds the new parent, the same way adding a subtask does.
+      return { ...parent, collapsed: false, children: parent.children.concat(extracted.node) }
+    })
+    if (!placed) return null
+    return { tasks: next, fromParentId: extracted.parentId, fromIndex: extracted.index, node: extracted.node }
+  }
+
   // ---------------------------------------------------------------- glyphs --
 
   /** @param {number} size @returns {import('react').ReactElement} bold phantom check. */
@@ -847,7 +928,17 @@
         var folded = hasChildren && node.collapsed === true
         var doing = node.doing === true
         var childrenId = 'dtl-children-' + node.id
-        var rowClass = ['dtl-item', folded ? 'dtl-itemCollapsed' : '', doing ? 'dtl-itemDoing' : '']
+        var carrying = shared.dragSourceId === node.id
+        var dropHere = shared.dropTarget !== null
+          && shared.dropTarget.kind === 'task'
+          && shared.dropTarget.id === node.id
+        var rowClass = [
+          'dtl-item',
+          folded ? 'dtl-itemCollapsed' : '',
+          doing ? 'dtl-itemDoing' : '',
+          carrying ? 'dtl-itemDragSource' : '',
+          dropHere ? (shared.dropTarget.valid ? 'dtl-itemDrop' : 'dtl-itemDropInvalid') : '',
+        ]
           .filter(Boolean).join(' ')
         var childMeta = hasChildren
           ? folded
@@ -859,10 +950,16 @@
           : null
         return h(
           'li',
-          { key: node.id, className: rowClass },
+          { key: node.id, className: rowClass, 'data-task-id': node.id },
           h(
             'div',
-            { className: 'dtl-row' },
+            {
+              className: 'dtl-row',
+              // Pressing anywhere on the row arms a nesting drag; a press that
+              // never moves stays a plain click, so double-click renaming and
+              // the action buttons keep working.
+              onPointerDown: function (event) { shared.onTaskDragStart(event, node) },
+            },
             reserve
               ? hasChildren
                 ? h(
@@ -1042,12 +1139,20 @@
     var draggingState = React.useState(false)
     var dragging = draggingState[0]
     var setDragging = draggingState[1]
+    var dragSourceState = React.useState(null)
+    var dragSource = dragSourceState[0]
+    var setDragSource = dragSourceState[1]
+    var dropTargetState = React.useState(null)
+    var dropTarget = dropTargetState[0]
+    var setDropTarget = dropTargetState[1]
 
     var dirty = React.useRef(false)
     var latest = React.useRef(data)
     var cardRef = React.useRef(null)
+    var scrollRef = React.useRef(null)
     var undoRef = React.useRef(null)
     var dragRef = React.useRef(null)
+    var taskDragRef = React.useRef(null)
     var loadedRef = React.useRef(false)
     var collapseCommand = React.useRef(null)
 
@@ -1309,6 +1414,17 @@
       } else if (removed.kind === 'bulk') {
         var entries = removed.entries
         commit(function (current) { return { ...current, completed: entries.concat(current.completed) } })
+      } else if (removed.kind === 'move') {
+        var move = removed
+        commit(function (current) {
+          var extracted = extractNode(current.tasks, move.taskId)
+          if (extracted.node === null) return current
+          var tasks = insertNode(extracted.nodes, move.fromParentId, move.fromIndex, extracted.node)
+          return {
+            ...current,
+            tasks: move.fromParentId === null ? tasks : revealAncestors(tasks, move.taskId),
+          }
+        })
       } else {
         var entry = removed.entry
         commit(function (current) { return { ...current, completed: [entry].concat(current.completed) } })
@@ -1372,6 +1488,253 @@
         collapsed: latest.current.collapsed,
       })
       setSaveError(false)
+    }
+
+    // ------------------------------------------------------- nesting drag --
+    // Pressing a row and moving it turns the task into a child of whatever
+    // task it is released on. The gesture is a plain pointer drag (no HTML5
+    // drag events) so it behaves identically in WebKit and in a browser, and
+    // the ghost is plain DOM moved with a transform, so the panel never
+    // re-renders at pointer speed.
+
+    /** The task under the pointer that could adopt the dragged one, if any. */
+    var resolveDropTarget = function (drag, x, y) {
+      var element = document.elementFromPoint(x, y)
+      if (element === null || typeof element.closest !== 'function') return null
+      var tasks = latest.current.tasks
+      var row = element.closest('[data-task-id]')
+      if (row !== null) {
+        var id = row.getAttribute('data-task-id')
+        if (id === drag.id) return null
+        var found = findNode(tasks, id)
+        if (found === null) return null
+        var reason = nestBlockReason(tasks, drag.id, id)
+        return { kind: 'task', id: id, title: found.node.title, valid: reason === null, reason: reason }
+      }
+      if (element.closest('[data-drop-root]') !== null) {
+        var source = findNode(tasks, drag.id)
+        return { kind: 'root', id: null, title: null, valid: source !== null && source.trail.length > 0 }
+      }
+      return null
+    }
+
+    /** Refresh the highlight and the ghost caption when the target changes. */
+    var updateDropTarget = function (drag, x, y) {
+      var next = resolveDropTarget(drag, x, y)
+      var current = drag.target
+      var same = next === null
+        ? current === null
+        : current !== null && next.kind === current.kind && next.id === current.id && next.valid === current.valid
+      if (same) return
+      drag.target = next
+      setDropTarget(next)
+      if (drag.ghost === null) return
+      if (next === null) {
+        drag.hint.textContent = drag.t('dragToNest')
+        drag.ghost.setAttribute('data-state', 'idle')
+      } else if (next.kind === 'root') {
+        drag.hint.textContent = next.valid ? drag.t('moveToRoot') : drag.t('alreadyRoot')
+        drag.ghost.setAttribute('data-state', next.valid ? 'valid' : 'blocked')
+      } else {
+        drag.hint.textContent = next.valid
+          ? drag.t('nestInto', { target: next.title })
+          : next.reason === 'already' ? drag.t('alreadyChild') : drag.t('nestBlocked')
+        drag.ghost.setAttribute('data-state', next.valid ? 'valid' : 'blocked')
+      }
+    }
+
+    /** Keep the ghost inside the window, flipping it when it would overflow. */
+    var placeGhost = function (drag, x, y) {
+      var ghost = drag.ghost
+      if (ghost === null) return
+      var width = ghost.offsetWidth
+      var height = ghost.offsetHeight
+      var left = x + 14
+      var top = y + 12
+      if (left + width > window.innerWidth - 4) left = x - width - 14
+      if (top + height > window.innerHeight - 4) top = y - height - 12
+      ghost.style.transform = 'translate3d(' + Math.max(4, left) + 'px,' + Math.max(4, top) + 'px,0)'
+    }
+
+    /** The paper plate that follows the pointer. */
+    var createGhost = function (drag) {
+      var ghost = document.createElement('div')
+      ghost.className = 'dtl-ghost'
+      ghost.setAttribute('aria-hidden', 'true')
+      ghost.setAttribute('data-state', 'idle')
+      // The ghost lives on <body>, outside the card, so copy the theme tokens
+      // the panel is currently painting with; the light paper keeps its ink.
+      var card = cardRef.current
+      if (card !== null) {
+        var computed = window.getComputedStyle(card)
+        var tokens = [
+          '--dtl-red', '--dtl-red-deep', '--dtl-on-red', '--dtl-ink', '--dtl-paper',
+          '--dtl-panel', '--dtl-dim', '--dtl-hard-shadow', '--dtl-display',
+        ]
+        for (var i = 0; i < tokens.length; i += 1) {
+          var value = computed.getPropertyValue(tokens[i]).trim()
+          if (value !== '') ghost.style.setProperty(tokens[i], value)
+        }
+      }
+      var plate = document.createElement('div')
+      plate.className = 'dtl-ghostPlate'
+      var title = document.createElement('span')
+      title.className = 'dtl-ghostTitle'
+      title.textContent = drag.title
+      var hint = document.createElement('span')
+      hint.className = 'dtl-ghostHint'
+      hint.textContent = drag.t('dragToNest')
+      plate.appendChild(title)
+      plate.appendChild(hint)
+      ghost.appendChild(plate)
+      document.body.appendChild(ghost)
+      drag.hint = hint
+      return ghost
+    }
+
+    /** -1 while the pointer sits in the top scroll zone, 1 in the bottom one. */
+    var scrollDirection = function (drag) {
+      var scroll = drag.scroll
+      if (scroll === null) return 0
+      var max = scroll.scrollHeight - scroll.clientHeight
+      if (max <= 0) return 0
+      var rect = scroll.getBoundingClientRect()
+      if (drag.lastY < rect.top + 24 && scroll.scrollTop > 0) return -1
+      if (drag.lastY > rect.bottom - 24 && scroll.scrollTop < max) return 1
+      return 0
+    }
+
+    /** A click follows a finished drag; it must not reach the row underneath. */
+    var swallowNextClick = function () {
+      var swallow = function (event) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+      window.addEventListener('click', swallow, true)
+      window.setTimeout(function () {
+        window.removeEventListener('click', swallow, true)
+      }, 0)
+    }
+
+    var activateTaskDrag = function (drag) {
+      drag.active = true
+      setDragSource({ id: drag.id, title: drag.title })
+      drag.ghost = createGhost(drag)
+      // A gesture that began on the title would otherwise leave a text selection.
+      var selection = window.getSelection()
+      if (selection !== null) selection.removeAllRanges()
+      document.addEventListener('selectstart', drag.onSelectStart, true)
+      placeGhost(drag, drag.lastX, drag.lastY)
+      updateDropTarget(drag, drag.lastX, drag.lastY)
+      drag.raf = window.requestAnimationFrame(function tick() {
+        if (taskDragRef.current !== drag) return
+        if (drag.direction !== 0 && drag.scroll !== null) {
+          var before = drag.scroll.scrollTop
+          drag.scroll.scrollTop = before + drag.direction * 8
+          if (drag.scroll.scrollTop !== before) updateDropTarget(drag, drag.lastX, drag.lastY)
+        }
+        drag.raf = window.requestAnimationFrame(tick)
+      })
+    }
+
+    var endTaskDrag = function (drag) {
+      if (taskDragRef.current !== drag) return
+      taskDragRef.current = null
+      window.removeEventListener('pointermove', drag.onMove)
+      window.removeEventListener('pointerup', drag.onUp)
+      window.removeEventListener('pointercancel', drag.onCancel)
+      window.removeEventListener('keydown', drag.onKey)
+      window.removeEventListener('blur', drag.onBlur)
+      document.removeEventListener('selectstart', drag.onSelectStart, true)
+      if (drag.raf !== null) window.cancelAnimationFrame(drag.raf)
+      drag.raf = null
+      if (drag.ghost !== null && drag.ghost.parentNode !== null) drag.ghost.parentNode.removeChild(drag.ghost)
+      drag.ghost = null
+      drag.hint = null
+      setDragSource(null)
+      setDropTarget(null)
+      if (drag.active) swallowNextClick()
+    }
+
+    /** Nest the task, or lift it back to the top level, with an undo offer. */
+    var moveTask = function (id, target) {
+      var targetId = target.kind === 'task' ? target.id : null
+      var moved = moveNode(latest.current.tasks, id, targetId)
+      if (moved === null) return
+      commit(function (current) {
+        var next = moveNode(current.tasks, id, targetId)
+        return next === null ? current : { ...current, tasks: next.tasks }
+      })
+      setRemoved({
+        kind: 'move',
+        taskId: id,
+        title: moved.node.title,
+        targetTitle: target.kind === 'task' ? target.title : null,
+        fromParentId: moved.fromParentId,
+        fromIndex: moved.fromIndex,
+      })
+      restoreFocus('card')
+    }
+
+    /** Arm the gesture on pointerdown; it only becomes a drag after 6px. */
+    var startTaskDrag = function (event, node) {
+      if (event.pointerType === 'mouse' && event.button !== 0) return
+      if (isInteractive(event.target)) return
+      if (phase !== 'ready' || taskDragRef.current !== null) return
+      if (editingId === node.id) return
+      var drag = {
+        pointerId: event.pointerId,
+        id: node.id,
+        title: node.title,
+        t: t,
+        startX: event.clientX,
+        startY: event.clientY,
+        lastX: event.clientX,
+        lastY: event.clientY,
+        active: false,
+        target: null,
+        ghost: null,
+        hint: null,
+        scroll: scrollRef.current,
+        direction: 0,
+        raf: null,
+      }
+      drag.onMove = function (move) {
+        if (move.pointerId !== drag.pointerId) return
+        drag.lastX = move.clientX
+        drag.lastY = move.clientY
+        if (!drag.active) {
+          var dx = move.clientX - drag.startX
+          var dy = move.clientY - drag.startY
+          if (dx * dx + dy * dy < 36) return
+          activateTaskDrag(drag)
+        }
+        placeGhost(drag, drag.lastX, drag.lastY)
+        updateDropTarget(drag, drag.lastX, drag.lastY)
+        drag.direction = scrollDirection(drag)
+      }
+      drag.onUp = function (up) {
+        if (up.pointerId !== drag.pointerId) return
+        var id = drag.id
+        var target = drag.target
+        var dropped = drag.active && target !== null && target.valid
+        endTaskDrag(drag)
+        if (dropped) moveTask(id, target)
+      }
+      drag.onCancel = function () { endTaskDrag(drag) }
+      drag.onKey = function (key) {
+        if (key.key !== 'Escape') return
+        key.preventDefault()
+        endTaskDrag(drag)
+      }
+      drag.onBlur = function () { endTaskDrag(drag) }
+      drag.onSelectStart = function (select) { select.preventDefault() }
+      taskDragRef.current = drag
+      window.addEventListener('pointermove', drag.onMove)
+      window.addEventListener('pointerup', drag.onUp)
+      window.addEventListener('pointercancel', drag.onCancel)
+      window.addEventListener('keydown', drag.onKey)
+      window.addEventListener('blur', drag.onBlur)
     }
 
     // Dragging moves the real window, so the gesture reports screen points and
@@ -1448,6 +1811,9 @@
       onRename: rename,
       onToggleCollapsed: toggleNodeCollapsed,
       onToggleDoing: toggleDoing,
+      onTaskDragStart: startTaskDrag,
+      dragSourceId: dragSource === null ? null : dragSource.id,
+      dropTarget: dropTarget,
     }
 
     var summaryText = doingCount > 0
@@ -1458,6 +1824,7 @@
       'dtl-card',
       collapsed ? 'dtl-collapsed' : '',
       dragging ? 'dtl-dragging' : '',
+      dragSource !== null ? 'dtl-taskDragging' : '',
     ].filter(Boolean).join(' ')
 
     return h(
@@ -1605,13 +1972,22 @@
                     ),
                     h(
                       'div',
-                      { key: 'scroll', className: 'dtl-scroll' },
+                      { key: 'scroll', className: 'dtl-scroll', ref: scrollRef },
                       h(
                         'section',
                         { className: 'dtl-block' },
                         h(
                           'div',
-                          { className: 'dtl-blockHead' },
+                          {
+                            className: [
+                              'dtl-blockHead',
+                              dragSource !== null ? 'dtl-blockHeadZone' : '',
+                              dropTarget !== null && dropTarget.kind === 'root' && dropTarget.valid
+                                ? 'dtl-blockHeadDrop'
+                                : '',
+                            ].filter(Boolean).join(' '),
+                            'data-drop-root': '',
+                          },
                           h(
                             'h2',
                             { className: 'dtl-blockTitle' },
@@ -1620,6 +1996,13 @@
                             h('span', { className: 'dtl-count' }, pendingCount),
                           ),
                           h('span', { className: 'dtl-rule', 'aria-hidden': true }),
+                          dragSource !== null
+                            ? h(
+                                'span',
+                                { className: 'dtl-dropHint', 'aria-hidden': true },
+                                t('moveToRootHint'),
+                              )
+                            : null,
                         ),
                         data.tasks.length === 0
                           ? h('p', { className: 'dtl-empty' }, t('emptyTodo'))
@@ -1713,7 +2096,11 @@
                             { className: 'dtl-undoText' },
                             removed.kind === 'bulk'
                               ? t('cleared', { n: removed.count })
-                              : t('deleted', { title: removed.title }),
+                              : removed.kind === 'move'
+                                ? removed.targetTitle === null
+                                  ? t('movedRoot', { title: removed.title })
+                                  : t('moved', { title: removed.title, target: removed.targetTitle })
+                                : t('deleted', { title: removed.title }),
                           ),
                           h(
                             'button',

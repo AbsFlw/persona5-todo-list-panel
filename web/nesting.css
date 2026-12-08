@@ -1,0 +1,207 @@
+/* Nesting drag: carry one task onto another and it becomes its subtask.
+ *
+ * The gesture is the panel's own pointer drag, so everything here is state
+ * driven: the carried row fades, the row that would adopt it is stamped with a
+ * dashed red plate, and carrying a subtask also lights up the to-do heading as
+ * the way back to the top level. Tokens come from style.css, so the light paper
+ * and the dark stage both get the same treatment.
+ */
+
+/* While a task is being carried the panel is a drag surface: no text
+   selection, and a grabbing cursor everywhere. */
+.dtl-card.dtl-taskDragging,
+.dtl-card.dtl-taskDragging * {
+  cursor: grabbing;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The row left behind: still in place, but clearly not the one moving. */
+.dtl-itemDragSource > .dtl-row {
+  opacity: 0.42;
+}
+
+.dtl-itemDragSource > .dtl-row::before {
+  width: 4px;
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+/* The task that will adopt the carried one. */
+.dtl-itemDrop > .dtl-row {
+  background: color-mix(in srgb, var(--dtl-red) 16%, transparent);
+  outline: 2px dashed var(--dtl-red);
+  outline-offset: -2px;
+}
+
+.dtl-itemDrop > .dtl-row::before {
+  width: 4px;
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.dtl-itemDrop > .dtl-row .dtl-title {
+  color: var(--dtl-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--dtl-red);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+/* A target that cannot take the task: its own subtree. Reads as blocked. */
+.dtl-itemDropInvalid > .dtl-row {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--dtl-dim) 15%, transparent) 0 6px,
+    transparent 6px 12px
+  );
+  outline: 2px dashed color-mix(in srgb, var(--dtl-dim) 65%, transparent);
+  outline-offset: -2px;
+}
+
+/* The to-do heading doubles as the drop zone that lifts a subtask back to the
+   top level. It only advertises itself while a task is being carried. */
+.dtl-blockHeadZone {
+  position: relative;
+  outline: 2px dashed transparent;
+  outline-offset: 3px;
+  transition: outline-color 0.12s ease;
+}
+
+.dtl-dropHint {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  font-family: var(--dtl-display);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--dtl-dim);
+  background: var(--dtl-paper);
+  border: 1.5px dashed color-mix(in srgb, var(--dtl-ink) 34%, transparent);
+  pointer-events: none;
+}
+
+.dtl-blockHeadDrop {
+  outline-color: var(--dtl-red);
+}
+
+.dtl-blockHeadDrop .dtl-dropHint {
+  color: var(--dtl-on-red);
+  background: var(--dtl-red);
+  border-color: var(--dtl-ink);
+}
+
+/* The plate that follows the pointer. It lives on <body>, outside the card, so
+   app.js copies the active theme tokens onto it inline; the fallbacks below
+   only cover the moment before that happens. */
+.dtl-ghost {
+  --dtl-red: #e60012;
+  --dtl-red-deep: #a4000d;
+  --dtl-on-red: #ffffff;
+  --dtl-ink: #f6f2e7;
+  --dtl-paper: #0b0b0f;
+  --dtl-panel: #16161d;
+  --dtl-dim: #9c978b;
+  --dtl-hard-shadow: rgba(0, 0, 0, 0.78);
+  --dtl-display: 'Impact', 'Haettenschweiler', 'Arial Black', 'PingFang SC', 'Hiragino Sans GB', system-ui, sans-serif;
+
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.dtl-ghostPlate {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: 260px;
+  padding: 5px 10px 5px 12px;
+  color: var(--dtl-ink);
+  background: var(--dtl-paper);
+  border: 2px solid var(--dtl-ink);
+  box-shadow: 5px 5px 0 var(--dtl-hard-shadow);
+  transform: skewX(-4deg) rotate(-1.2deg);
+  animation: dtl-ghost-in 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* The red bookmark bar, the same mark a row carries on hover. */
+.dtl-ghostPlate::before {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 4px;
+  content: '';
+  background: var(--dtl-red);
+}
+
+.dtl-ghostTitle {
+  display: block;
+  overflow: hidden;
+  max-width: 236px;
+  font-family: var(--dtl-display);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dtl-ghostHint {
+  display: block;
+  overflow: hidden;
+  max-width: 236px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  color: var(--dtl-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dtl-ghost[data-state='valid'] .dtl-ghostPlate {
+  border-color: var(--dtl-red);
+}
+
+.dtl-ghost[data-state='valid'] .dtl-ghostHint {
+  color: var(--dtl-red);
+  font-weight: 700;
+}
+
+.dtl-ghost[data-state='blocked'] .dtl-ghostPlate {
+  border-style: dashed;
+  opacity: 0.92;
+}
+
+.dtl-ghost[data-state='blocked'] .dtl-ghostHint {
+  color: var(--dtl-red);
+}
+
+@keyframes dtl-ghost-in {
+  from {
+    opacity: 0;
+    transform: skewX(-4deg) rotate(-1.2deg) scale(0.94);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dtl-ghostPlate {
+    animation: none;
+  }
+
+  .dtl-blockHeadZone {
+    transition: none;
+  }
+}

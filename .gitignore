@@ -2,6 +2,9 @@
 build/
 dist/
 
+# Test screenshots
+test/artifacts/
+
 # macOS noise
 .DS_Store
 ._*
