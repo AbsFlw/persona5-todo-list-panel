@@ -190,6 +190,9 @@ const page = {
   },
 
   async load(doc) {
+    // Let any debounced write from the previous document land first: it would
+    // otherwise fire after we install the next one and overwrite it.
+    await new Promise((resolve) => setTimeout(resolve, 420))
     const json = JSON.stringify(doc)
     await this.client.evaluate(`localStorage.setItem('todo-list.state', ${JSON.stringify(json)}); return true`)
     await this.reload()

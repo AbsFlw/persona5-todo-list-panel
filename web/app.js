@@ -73,6 +73,17 @@
     clearDoing: 'Clear in-progress mark',
     doingDerived: 'Decided by its subtasks: on while a subtask is in progress',
     summaryDoing: '{pending} open · {doing} doing · {done} completed',
+    xpLevel: 'Lv.{level}',
+    xpAria: 'Level {level}, {into} of {need} experience',
+    xpTitle: '{xp} experience in total',
+    xpGain: '+{n} EXP',
+    levelUp: 'LEVEL UP',
+    levelUpAria: 'Level up! Now level {level}, {rank}',
+    rankRookie: 'ROOKIE',
+    rankAdept: 'ADEPT',
+    rankAce: 'ACE',
+    rankVeteran: 'VETERAN',
+    rankLegend: 'LEGEND',
     loadError: 'Could not load the todo list',
     retry: 'Retry',
     pinOn: 'Always on top',
@@ -126,6 +137,17 @@
     clearDoing: '取消进行中',
     doingDerived: '由子任务决定：任一子任务进行中时自动标记',
     summaryDoing: '{pending} 项待办 · {doing} 项进行中 · {done} 项已完成',
+    xpLevel: 'Lv.{level}',
+    xpAria: '等级 {level}，经验 {into} / {need}',
+    xpTitle: '累计经验 {xp}',
+    xpGain: '+{n} 经验',
+    levelUp: '等级提升',
+    levelUpAria: '升级了！现在是 {level} 级，{rank}',
+    rankRookie: '新手',
+    rankAdept: '熟练',
+    rankAce: '王牌',
+    rankVeteran: '老练',
+    rankLegend: '传说',
     loadError: '待办清单加载失败',
     retry: '重试',
     pinOn: '置顶：悬浮在所有 App 之上',
@@ -279,9 +301,29 @@
     return { id: makeId(), title: title, children: [], collapsed: false, doing: false }
   }
 
-  /** @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean}} */
+  /** @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean, xp: number}} */
   function emptyDocument() {
-    return { version: 2, tasks: [], completed: [], collapsed: false }
+    return { version: 2, tasks: [], completed: [], collapsed: false, xp: 0 }
+  }
+
+  /**
+   * The document shape the shell persists.
+   *
+   * `xp` is a later addition, like the per-task DOING marks: an extra field the
+   * Harness plugin ignores. Every write path builds the document through here,
+   * so the total cannot be dropped on one path and silently reset on the next
+   * launch.
+   * @param {{tasks: any[], completed: any[], collapsed: boolean, xp?: number}} state
+   * @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean, xp: number}}
+   */
+  function documentOf(state) {
+    return {
+      version: 2,
+      tasks: state.tasks,
+      completed: state.completed,
+      collapsed: state.collapsed,
+      xp: xpValue(state.xp),
+    }
   }
 
   /** @param {unknown} value @returns {{id: string, title: string, children: any[], collapsed: boolean} | null} */
@@ -332,14 +374,24 @@
     // A document saved before the derived-parent rule (or by the plugin, which
     // knows nothing about it) may carry a parent mark that no subtask backs.
     var synced = syncDoing(tasks)
+    var completed = Array.isArray(source.completed)
+      ? source.completed.map(normalizeEntry).filter(Boolean)
+      : []
+    // Experience arrived after the first documents did. A file without a total
+    // has never earned any, so it is backfilled from its own archive: work that
+    // was already finished should not be worth nothing on the day the counter
+    // appears. A file that carries the field — even a zero — is taken at its word.
+    var hasXp = typeof source.xp === 'number' && isFinite(source.xp)
+    var xp = hasXp ? xpValue(source.xp) : archiveXp(completed)
     return {
       state: {
         version: 2,
         tasks: synced,
-        completed: Array.isArray(source.completed) ? source.completed.map(normalizeEntry).filter(Boolean) : [],
+        completed: completed,
         collapsed: source.collapsed === true,
+        xp: xp,
       },
-      repaired: synced !== tasks,
+      repaired: synced !== tasks || (!hasXp && xp > 0),
     }
   }
 
@@ -443,6 +495,84 @@
       return { ...node, doing: false }
     })
     return changed ? next : nodes
+  }
+
+  // ------------------------------------------------------------ experience --
+  // Finishing things is the whole point of a to-do list, and a bare count of
+  // crossed-out rows does not say much about it. Every completed task and
+  // subtask is worth one point of experience; the points accumulate into
+  // levels, and the level earns a rank plate. Nothing here gates anything: it
+  // is a scoreboard for work already done, not a lock on the next task.
+
+  /** Experience the first level costs; every level after it costs five more. */
+  var XP_PER_LEVEL = 5
+
+  /** @param {unknown} value @returns {number} a non-negative whole experience total. */
+  function xpValue(value) {
+    return typeof value === 'number' && isFinite(value) && value > 0 ? Math.floor(value) : 0
+  }
+
+  /**
+   * What leaving `level` costs: 5, 10, 15 … A growing step keeps the first
+   * levels quick and the later ones worth something.
+   * @param {number} level
+   * @returns {number}
+   */
+  function levelCost(level) {
+    return XP_PER_LEVEL * level
+  }
+
+  /**
+   * Split a running total into a level and the progress made inside it.
+   * @param {unknown} xp
+   * @returns {{xp: number, level: number, into: number, need: number, ratio: number}}
+   */
+  function progressOf(xp) {
+    var total = xpValue(xp)
+    var level = 1
+    var into = total
+    while (into >= levelCost(level)) {
+      into -= levelCost(level)
+      level += 1
+    }
+    var need = levelCost(level)
+    return { xp: total, level: level, into: into, need: need, ratio: into / need }
+  }
+
+  /**
+   * The rank plate a level earns: Rookie, Adept, Ace, Veteran, Legend.
+   * @param {number} level
+   * @returns {string} a dictionary key
+   */
+  function rankKey(level) {
+    if (level >= 12) return 'rankLegend'
+    if (level >= 8) return 'rankVeteran'
+    if (level >= 5) return 'rankAce'
+    if (level >= 3) return 'rankAdept'
+    return 'rankRookie'
+  }
+
+  /**
+   * Experience one completion hands out: the task itself, plus every subtask it
+   * carries with it. Completing a parent finishes the whole branch, so the
+   * score says so — the gain pop spells the number out.
+   * @param {any} node
+   * @returns {number}
+   */
+  function awardOf(node) {
+    return countNodes([node])
+  }
+
+  /**
+   * Experience an archive is worth, for documents written before the counter
+   * existed.
+   * @param {any[]} entries
+   * @returns {number}
+   */
+  function archiveXp(entries) {
+    var total = 0
+    for (var i = 0; i < entries.length; i += 1) total += awardOf(entries[i].task)
+    return total
   }
 
   /** @param {number} n @returns {string} a subtask count with a real singular form. */
@@ -601,12 +731,19 @@
           at: Date.now(),
         },
       ].concat(state.completed),
+      // The archive remembers nothing about points, so the total is the only
+      // place the gain survives: the same subtree size restores on undo.
+      xp: xpValue(state.xp) + awardOf(extracted.node),
     }
   }
 
   /**
    * Put a completed task back where it came from.
-   * @param {{tasks: any[], completed: any[]}} state
+   *
+   * Restoring takes the experience back: the task is open again, so the points
+   * it earned are withdrawn. Without that, ticking and unticking the same row
+   * would print experience out of nothing.
+   * @param {{tasks: any[], completed: any[], xp?: number}} state
    * @param {string} id
    */
   function restoreTask(state, id) {
@@ -621,7 +758,11 @@
     if (inserted === state.tasks) return state
     // Reveal the restored task where it lands instead of hiding it under a folded ancestor.
     var tasks = parentId === null ? inserted : revealAncestors(inserted, entry.task.id)
-    return { tasks: tasks, completed: state.completed.filter(function (item) { return item !== entry }) }
+    return {
+      tasks: tasks,
+      completed: state.completed.filter(function (item) { return item !== entry }),
+      xp: Math.max(0, xpValue(state.xp) - awardOf(entry.task)),
+    }
   }
 
   /**
@@ -1262,6 +1403,16 @@
     var dropTargetState = React.useState(null)
     var dropTarget = dropTargetState[0]
     var setDropTarget = dropTargetState[1]
+    // The two celebrations: a small "+N EXP" that floats off the bar, and the
+    // level-up plate stamped over the card. Both are transient views; the
+    // numbers they celebrate live in the document.
+    var gainState = React.useState(null)
+    var gain = gainState[0]
+    var setGain = gainState[1]
+    var levelUpState = React.useState(null)
+    var levelUp = levelUpState[0]
+    var setLevelUp = levelUpState[1]
+    var gainSeq = React.useRef(0)
 
     var dirty = React.useRef(false)
     var latest = React.useRef(data)
@@ -1353,12 +1504,7 @@
       var timer = window.setTimeout(function () {
         dirty.current = false
         try {
-          bridge.save({
-            version: 2,
-            tasks: latest.current.tasks,
-            completed: latest.current.completed,
-            collapsed: latest.current.collapsed,
-          })
+          bridge.save(documentOf(latest.current))
         } catch (error) {
           console.error('[todo-list] save failed:', error)
           dirty.current = true
@@ -1373,12 +1519,7 @@
       var flush = function () {
         if (!dirty.current) return
         dirty.current = false
-        bridge.save({
-          version: 2,
-          tasks: latest.current.tasks,
-          completed: latest.current.completed,
-          collapsed: latest.current.collapsed,
-        })
+        bridge.save(documentOf(latest.current))
       }
       window.addEventListener('pagehide', flush)
       return function () {
@@ -1393,6 +1534,19 @@
       return function () { window.clearTimeout(timer) }
     }, [removed])
 
+    // Both celebrations retract themselves; neither waits for a click.
+    React.useEffect(function () {
+      if (gain === null) return undefined
+      var timer = window.setTimeout(function () { setGain(null) }, 1200)
+      return function () { window.clearTimeout(timer) }
+    }, [gain])
+
+    React.useEffect(function () {
+      if (levelUp === null) return undefined
+      var timer = window.setTimeout(function () { setLevelUp(null) }, 2800)
+      return function () { window.clearTimeout(timer) }
+    }, [levelUp])
+
     // The menu bar mirrors the folded state, so report it whenever it changes.
     React.useEffect(function () {
       bridge.collapsed(data.collapsed === true)
@@ -1404,12 +1558,7 @@
       window.__todo.commands = {
         snapshot: function () {
           var current = latest.current
-          return JSON.stringify({
-            version: 2,
-            tasks: current.tasks,
-            completed: current.completed,
-            collapsed: current.collapsed,
-          })
+          return JSON.stringify(documentOf(current))
         },
         toggleCollapse: function () {
           if (collapseCommand.current !== null) collapseCommand.current()
@@ -1441,6 +1590,7 @@
     var pendingCount = countNodes(data.tasks)
     var completedCount = data.completed.length
     var doingCount = countDoing(data.tasks)
+    var progress = progressOf(data.xp)
     var ready = phase === 'ready'
     var collapsed = data.collapsed === true
 
@@ -1464,13 +1614,29 @@
       setDraft('')
     }
 
+    /**
+     * Finish a task: archive it, and pay out the experience it is worth.
+     *
+     * The award is read from the current document before the commit so the
+     * "+N EXP" pop and the level-up plate describe what actually happened, no
+     * matter how the tree is nested.
+     */
     var complete = function (id) {
       setAddingUnder(function (current) { return current === id ? null : current })
       setEditingId(function (current) { return current === id ? null : current })
+      var found = findNode(latest.current.tasks, id)
+      if (found !== null) {
+        var before = progressOf(latest.current.xp)
+        var after = progressOf(before.xp + awardOf(found.node))
+        gainSeq.current += 1
+        setGain({ seq: gainSeq.current, amount: awardOf(found.node) })
+        if (after.level > before.level) setLevelUp({ level: after.level, xp: after.xp })
+      }
       commit(function (current) { return { ...current, ...completeTask(current, id) } })
       restoreFocus('card')
     }
 
+    /** Undo a completion: the task is open again, so its experience comes back off. */
     var restore = function (id) {
       commit(function (current) { return { ...current, ...restoreTask(current, id) } })
     }
@@ -1622,12 +1788,7 @@
     var saveNow = function () {
       if (phase !== 'ready') return
       dirty.current = false
-      bridge.save({
-        version: 2,
-        tasks: latest.current.tasks,
-        completed: latest.current.completed,
-        collapsed: latest.current.collapsed,
-      })
+      bridge.save(documentOf(latest.current))
       setSaveError(false)
     }
 
@@ -1978,6 +2139,10 @@
         'aria-label': t('title'),
         'aria-describedby': 'dtl-drag-hint',
         'data-theme': mode,
+        // The level is exposed as data so the strip and the level-up plate can
+        // style themselves by tier, and so tests can read it without parsing.
+        'data-level': progress.level,
+        'data-xp': progress.xp,
       },
       h('span', {
         className: 'dtl-probe',
@@ -1993,6 +2158,17 @@
         h('span', { className: 'dtl-headIcon' }, h(MarkGlyph, { size: 20 })),
         collapsed
           ? [
+              // Folded, the badge still says where you stand: the level plate
+              // holds the total, the number next to it counts the open tasks.
+              h(
+                'span',
+                {
+                  key: 'level',
+                  className: 'dtl-headLevel',
+                  title: t('xpTitle', { xp: progress.xp }),
+                },
+                t('xpLevel', { level: progress.level }),
+              ),
               h(
                 'span',
                 { key: 'count', className: 'dtl-headCount', title: summaryText },
@@ -2064,6 +2240,63 @@
           ),
         ),
       ),
+      // The experience strip sits right under the header, outside the scrolling
+      // list, so the answer to finishing something is always on screen.
+      collapsed || phase !== 'ready'
+        ? null
+        : h(
+            'div',
+            { className: 'dtl-xp', 'data-level': progress.level },
+            h(
+              'span',
+              { className: 'dtl-xpPlate', title: t('xpTitle', { xp: progress.xp }) },
+              t('xpLevel', { level: progress.level }),
+            ),
+            h('span', { className: 'dtl-xpRank' }, t(rankKey(progress.level))),
+            h(
+              'span',
+              {
+                className: 'dtl-xpTrack',
+                role: 'progressbar',
+                'aria-valuemin': 0,
+                'aria-valuemax': progress.need,
+                'aria-valuenow': progress.into,
+                'aria-valuetext': t('xpAria', {
+                  level: progress.level,
+                  into: progress.into,
+                  need: progress.need,
+                }),
+                'aria-label': t('xpAria', {
+                  level: progress.level,
+                  into: progress.into,
+                  need: progress.need,
+                }),
+              },
+              h('span', {
+                className: 'dtl-xpFill',
+                style: { width: (progress.ratio * 100).toFixed(1) + '%' },
+              }),
+            ),
+            // One slot, two contents: the running numbers, or the amount just
+            // earned. They hand the space over instead of stacking on top of
+            // each other, so the readout is never hidden by its own reward.
+            h(
+              'span',
+              { className: 'dtl-xpSlot' },
+              gain === null
+                ? h(
+                    'span',
+                    { className: 'dtl-xpValue' },
+                    String(progress.into) + ' / ' + String(progress.need),
+                  )
+                : h(
+                    // Keyed per completion, so the pop replays mid-streak.
+                    'span',
+                    { key: gain.seq, className: 'dtl-xpGain', 'aria-hidden': true },
+                    t('xpGain', { n: gain.amount }),
+                  ),
+            ),
+          ),
       collapsed
         ? null
         : h(
@@ -2183,7 +2416,9 @@
                                 if (children > 0) meta.push(childCountLabel(t, children))
                                 return h(
                                   'li',
-                                  { key: entry.task.id, className: 'dtl-item' },
+                                  // The archive rows carry their id too, so a
+                                  // restore or a delete can name the exact entry.
+                                  { key: entry.task.id, className: 'dtl-item', 'data-task-id': entry.task.id },
                                   h(
                                     'div',
                                     { className: 'dtl-row dtl-doneRow' },
@@ -2250,6 +2485,25 @@
                           ),
                         ),
                   ],
+          ),
+      // Stamped over the card for a couple of seconds when a level is reached.
+      // It never takes the pointer: the list underneath stays usable.
+      levelUp === null
+        ? null
+        : h(
+            'div',
+            { className: 'dtl-levelUp', 'aria-live': 'polite' },
+            h('span', { className: 'dtl-sr' }, t('levelUpAria', {
+              level: levelUp.level,
+              rank: t(rankKey(levelUp.level)),
+            })),
+            h('span', { className: 'dtl-levelUpBurst', 'aria-hidden': true }),
+            h('span', { className: 'dtl-levelUpText', 'aria-hidden': true }, t('levelUp')),
+            h(
+              'span',
+              { className: 'dtl-levelUpMeta', 'aria-hidden': true },
+              t('xpLevel', { level: levelUp.level }) + ' · ' + t(rankKey(levelUp.level)),
+            ),
           ),
     )
   }
