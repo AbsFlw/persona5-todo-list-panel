@@ -132,6 +132,38 @@
     monthShort: 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
     dateShort: '{month} {day}',
     monthYear: '{month} {year}',
+    aiBreakdown: 'AI breakdown',
+    aiSettings: 'AI settings',
+    aiClose: 'Close',
+    aiThinking: 'Asking the local model…',
+    aiThinkingHint: 'The model runs on this Mac, so this can take a few seconds.',
+    aiQuestionsTitle: 'A few quick questions first',
+    aiQuestionsHint: 'Answer what you can — or skip and let AI split it as-is.',
+    aiAnswerPlaceholder: 'Type an answer (optional)',
+    aiSubmitAnswers: 'Break it down with my answers',
+    aiSkipQuestions: 'Skip — break it down anyway',
+    aiStepsTitle: 'A smaller path, one step at a time',
+    aiExistingNote: 'This task already has subtasks — AI was told not to repeat them.',
+    aiMinutes: '~{n} min',
+    aiStepPlaceholder: 'Step title',
+    aiRemoveStep: 'Remove this step',
+    aiAddSteps: 'Add {n} steps',
+    aiRegenerate: 'Regenerate',
+    aiRetry: 'Try again',
+    aiError: 'The local AI did not come back: {error}',
+    aiErrorHint: 'If the model is not running or the address is wrong, fix it under AI settings.',
+    aiErrorEmpty: 'AI returned no usable steps. Try again, or reword the task.',
+    aiAdded: 'Added {n} steps under “{title}”',
+    aiSettingsTitle: 'Local AI settings',
+    aiBaseURL: 'Service URL',
+    aiBaseURLHint: 'OpenAI-compatible base URL including /v1. Splash: http://127.0.0.1:8000/v1 · Ollama: http://127.0.0.1:11434/v1',
+    aiModel: 'Model',
+    aiModelPlaceholder: 'Leave empty to auto-pick the first available model',
+    aiApiKey: 'API key (optional)',
+    aiTest: 'Test connection',
+    aiTestOk: 'Connected. Model: {model}',
+    aiSave: 'Save',
+    aiSaved: 'Saved',
   }
 
   // The zh summary binds number + measure word with no-break spaces so the
@@ -238,6 +270,38 @@
     monthShort: '1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月',
     dateShort: '{month}{day}日',
     monthYear: '{year}年{month}',
+    aiBreakdown: 'AI 拆解',
+    aiSettings: 'AI 设置',
+    aiClose: '关闭',
+    aiThinking: '正在问本地模型…',
+    aiThinkingHint: '模型就在这台 Mac 上运行，可能要等几秒。',
+    aiQuestionsTitle: '先问你几个小问题',
+    aiQuestionsHint: '能答多少答多少，也可以跳过，让 AI 按原样拆。',
+    aiAnswerPlaceholder: '填一句你的答案（可不填）',
+    aiSubmitAnswers: '按我的回答拆解',
+    aiSkipQuestions: '跳过，直接拆',
+    aiStepsTitle: '拆成这样，一步一步来',
+    aiExistingNote: '已经有子任务了，AI 会避开重复的步骤。',
+    aiMinutes: '约 {n} 分钟',
+    aiStepPlaceholder: '步骤标题',
+    aiRemoveStep: '删掉这一步',
+    aiAddSteps: '加入 {n} 个步骤',
+    aiRegenerate: '重新生成',
+    aiRetry: '重试',
+    aiError: '本地 AI 没有给出结果：{error}',
+    aiErrorHint: '如果本地模型没在运行、或服务地址不对，去「AI 设置」里改。',
+    aiErrorEmpty: 'AI 没有给出可用的步骤。重试一次，或者把任务改得更具体。',
+    aiAdded: '已给「{title}」加入 {n} 个步骤',
+    aiSettingsTitle: '本地 AI 设置',
+    aiBaseURL: '服务地址',
+    aiBaseURLHint: 'OpenAI 兼容接口地址，要带 /v1。Splash：http://127.0.0.1:8000/v1 · Ollama：http://127.0.0.1:11434/v1',
+    aiModel: '模型',
+    aiModelPlaceholder: '留空 = 自动选第一个可用模型',
+    aiApiKey: 'API 密钥（可选）',
+    aiTest: '测试连接',
+    aiTestOk: '已连接。模型：{model}',
+    aiSave: '保存',
+    aiSaved: '已保存',
   }
 
   /**
@@ -286,6 +350,14 @@
         collapsed: function (value) { post({ type: 'collapsed', value: value }) },
         showMenu: function () { post({ type: 'showMenu' }) },
         ready: function () { post({ type: 'ready' }) },
+        // The native shell proxies local-AI requests (WKWebView pages cannot
+        // reliably fetch http://127.0.0.1 from a file:// origin), and owns
+        // the settings store so they survive relaunch either way.
+        aiSettingsGet: function () { post({ type: 'aiSettingsGet' }) },
+        aiSettingsSave: function (settings) { post({ type: 'aiSettingsSave', settings: settings }) },
+        aiChat: function (payload) { post({ type: 'aiChat', id: payload.id, settings: payload.settings, messages: payload.messages }) },
+        aiModels: function (payload) { post({ type: 'aiModels', id: payload.id, settings: payload.settings }) },
+        aiCancel: function (id) { post({ type: 'aiCancel', id: id }) },
       }
     }
     var KEY = 'todo-list.state'
@@ -309,6 +381,21 @@
       collapsed: function () {},
       showMenu: function () {},
       ready: function () {},
+      // In a plain browser there is no proxy: settings live in localStorage
+      // and the AI client below fetches the local endpoint itself.
+      aiSettingsGet: function () {
+        var text = null
+        try { text = window.localStorage.getItem('todo-list.aiSettings') } catch (error) { text = null }
+        window.setTimeout(function () {
+          window.__todo._deliverAISettings(text === null ? null : JSON.parse(text))
+        }, 0)
+      },
+      aiSettingsSave: function (settings) {
+        try { window.localStorage.setItem('todo-list.aiSettings', JSON.stringify(settings)) } catch (error) { /* settings just will not stick */ }
+      },
+      aiChat: function () {},
+      aiModels: function () {},
+      aiCancel: function () {},
     }
   }
 
@@ -321,6 +408,8 @@
     _config: new Set(),
     _state: new Set(),
     _saveError: new Set(),
+    _aiSettings: new Set(),
+    _aiPending: {},
 
     /** Merge a configuration patch sent by the native shell. */
     apply: function (patch) {
@@ -362,10 +451,345 @@
     _deliverSaveError: function () {
       this._saveError.forEach(function (listener) { listener() })
     },
+
+    /** Subscribe to AI settings pushed by the shell (or localStorage). */
+    onAISettings: function (listener) {
+      this._aiSettings.add(listener)
+      var set = this._aiSettings
+      return function () { set.delete(listener) }
+    },
+
+    _deliverAISettings: function (value) {
+      this._aiSettings.forEach(function (listener) { listener(value) })
+    },
+
+    /**
+     * Settle one native AI request by id. Payloads are
+     * `{ok: true, content}` / `{ok: true, models}` / `{ok: false, error}`.
+     */
+    _deliverAIResult: function (id, payload) {
+      var entry = this._aiPending[id]
+      if (entry === undefined) return
+      delete this._aiPending[id]
+      if (payload !== null && typeof payload === 'object' && payload.ok === true) entry.resolve(payload)
+      else entry.reject(new Error(payload !== null && typeof payload === 'object' && payload.error ? String(payload.error) : 'AI request failed'))
+    },
   }
   window.__todo = native
 
   var bridge = makeBridge()
+
+  // -------------------------------------------------------------- local AI --
+  // Optional task breakdown against a local OpenAI-compatible endpoint
+  // (Splash on :8000 by default; Ollama/LM Studio/llama.cpp work too). The
+  // native shell proxies the HTTP calls; in a plain browser the client
+  // fetches directly. Either way the model is asked for one JSON object:
+  // either small steps, or a few clarifying questions when splitting the
+  // task as written would likely waste a round.
+
+  var AI_DEFAULT_BASE_URL = 'http://127.0.0.1:8000/v1'
+  var AI_TIMEOUT_MS = 90000
+  var aiSeq = 0
+  var aiModelCache = { baseURL: null, model: null }
+
+  /** @returns {{baseURL: string, model: string, apiKey: string}} */
+  function defaultAiSettings() {
+    return { baseURL: AI_DEFAULT_BASE_URL, model: '', apiKey: '' }
+  }
+
+  /**
+   * Normalize whatever settings arrived (storage, form fields): a bare host
+   * gets `/v1` appended, trailing slashes go, empty means the default.
+   * @param {unknown} value
+   * @returns {{baseURL: string, model: string, apiKey: string}}
+   */
+  function normalizeAiSettings(value) {
+    var settings = value !== null && typeof value === 'object' ? value : {}
+    var baseURL = typeof settings.baseURL === 'string' ? settings.baseURL.trim() : ''
+    if (baseURL === '') baseURL = AI_DEFAULT_BASE_URL
+    if (!/^https?:\/\//i.test(baseURL)) baseURL = 'http://' + baseURL
+    baseURL = baseURL.replace(/\/+$/, '')
+    // A bare origin (Splash serves its API under /v1 only) is the common
+    // paste; a path that is already there is left alone.
+    if (/^https?:\/\/[^/]+$/i.test(baseURL)) baseURL += '/v1'
+    return {
+      baseURL: baseURL,
+      model: typeof settings.model === 'string' ? settings.model.trim() : '',
+      apiKey: typeof settings.apiKey === 'string' ? settings.apiKey.trim() : '',
+    }
+  }
+
+  /** @returns {Record<string, string>} headers for the local endpoint. */
+  function aiHeaders(settings) {
+    var headers = { 'Content-Type': 'application/json' }
+    if (settings.apiKey !== '') headers.Authorization = 'Bearer ' + settings.apiKey
+    return headers
+  }
+
+  /** The model ids an endpoint advertises; `[]` when it lists none. */
+  async function aiBrowserModels(settings) {
+    var response = await fetch(settings.baseURL + '/models', { headers: aiHeaders(settings) })
+    var text = await response.text()
+    if (!response.ok) throw new Error('HTTP ' + response.status + (text ? ': ' + text.slice(0, 200) : ''))
+    var parsed = JSON.parse(text)
+    var list = Array.isArray(parsed.data) ? parsed.data : Array.isArray(parsed.models) ? parsed.models : []
+    var ids = []
+    list.forEach(function (item) {
+      var id = item !== null && typeof item === 'object' ? item.id || item.name : null
+      if (typeof id === 'string' && id !== '' && ids.indexOf(id) === -1) ids.push(id)
+    })
+    return ids
+  }
+
+  /** Browser-side chat completion; reasoning models get one retry without it. */
+  async function aiBrowserChat(settings, messages, signal) {
+    var model = settings.model
+    if (model === '') {
+      if (aiModelCache.baseURL === settings.baseURL && aiModelCache.model !== null) {
+        model = aiModelCache.model
+      } else {
+        var ids = await aiBrowserModels(settings)
+        if (ids.length === 0) throw new Error('no models listed by ' + settings.baseURL + '/models')
+        model = ids[0]
+        aiModelCache = { baseURL: settings.baseURL, model: model }
+      }
+    }
+    var attempt = async function (withReasoning) {
+      var body = { model: model, messages: messages, temperature: 0.3, max_tokens: 2000, stream: false }
+      // Local reasoning models (Splash) burn the token budget thinking about
+      // a JSON-only answer; `low` keeps the reply itself. Servers that do
+      // not know the field reject it — the caller retries once without.
+      if (withReasoning) body.reasoning_effort = 'low'
+      var response = await fetch(settings.baseURL + '/chat/completions', {
+        method: 'POST',
+        headers: aiHeaders(settings),
+        body: JSON.stringify(body),
+        signal: signal,
+      })
+      var text = await response.text()
+      if (!response.ok) {
+        var error = new Error('HTTP ' + response.status + (text ? ': ' + text.slice(0, 200) : ''))
+        error.status = response.status
+        throw error
+      }
+      var parsed = JSON.parse(text)
+      var choice = parsed.choices && parsed.choices[0]
+      var content = choice && choice.message ? choice.message.content : null
+      if (typeof content !== 'string' || content.trim() === '') {
+        throw new Error('AI returned empty content')
+      }
+      return content
+    }
+    try {
+      return await attempt(true)
+    } catch (error) {
+      if (error !== null && typeof error === 'object' && error.status === 400) return attempt(false)
+      throw error
+    }
+  }
+
+  /**
+   * One cancellable AI request. Native mode posts to the shell proxy;
+   * browser mode fetches with an AbortController (and a hard timeout).
+   * @returns {{promise: Promise<any>, cancel: function}}
+   */
+  function aiRequest(kind, settings, messages) {
+    var normalized = normalizeAiSettings(settings)
+    aiSeq += 1
+    var id = 'ai-' + aiSeq + '-' + Date.now().toString(36)
+    if (bridge.native) {
+      var promise = new Promise(function (resolve, reject) {
+        native._aiPending[id] = { resolve: resolve, reject: reject }
+      })
+      if (kind === 'chat') bridge.aiChat({ id: id, settings: normalized, messages: messages })
+      else bridge.aiModels({ id: id, settings: normalized })
+      return {
+        promise: promise.then(function (payload) {
+          return kind === 'chat' ? payload.content : payload.models || []
+        }),
+        cancel: function () {
+          var entry = native._aiPending[id]
+          if (entry === undefined) return
+          delete native._aiPending[id]
+          bridge.aiCancel(id)
+          var error = new Error('cancelled')
+          error.name = 'AbortError'
+          entry.reject(error)
+        },
+      }
+    }
+    var controller = typeof AbortController === 'function' ? new AbortController() : null
+    var timedOut = false
+    var timer = window.setTimeout(function () {
+      timedOut = true
+      if (controller !== null) controller.abort()
+    }, AI_TIMEOUT_MS)
+    var request = kind === 'chat'
+      ? aiBrowserChat(normalized, messages, controller === null ? undefined : controller.signal)
+      : aiBrowserModels(normalized)
+    return {
+      promise: request.then(
+        function (value) { window.clearTimeout(timer); return value },
+        function (error) {
+          window.clearTimeout(timer)
+          if (timedOut) throw new Error('timed out after ' + Math.round(AI_TIMEOUT_MS / 1000) + 's')
+          throw error
+        },
+      ),
+      cancel: function () { if (controller !== null) controller.abort() },
+    }
+  }
+
+  /** Ask the local model to split `context` (see buildAiMessages). */
+  function aiChat(settings, messages) {
+    return aiRequest('chat', settings, messages)
+  }
+
+  /** List the models the configured endpoint offers. */
+  function aiModels(settings) {
+    return aiRequest('models', settings, null)
+  }
+
+  /**
+   * Messages for one breakdown round. `context` carries the task path, its
+   * existing subtasks, and — on a second round — the user's answers. With
+   * `force` the model must return steps even if information is still thin.
+   */
+  function buildAiMessages(lang, context, answers, force) {
+    var system = lang === 'en'
+      ? [
+          'You help a user with ADHD break a task into small, doable steps.',
+          'Reply with ONE JSON object only — no Markdown, no explanation. Two shapes:',
+          '1) Enough information: {"type":"steps","steps":[{"title":"...","minutes":10}]}',
+          '2) A key detail is missing and guessing wrong would waste a round: {"type":"needs_info","questions":[{"question":"...","options":["..."]}]}',
+          'options are short tappable suggested answers (2-3, omit when open-ended). At most 3 questions. If the task is clear, split it directly — do not ask for the sake of asking.',
+          'Step rules: 3-7 steps (usually 4-6); one concrete, observable action per step, verb first, title short (under 12 words); each step 5-15 minutes (minutes as a number); the first step takes 2-5 minutes and needs almost no decision (open the thing, write the first line, get the item out); no vague steps like "prepare" or "think about it"; never pack two actions into one step; real order (each step builds on the last); end with a check that shows it is done.',
+          'Write everything in the same language as the task title.',
+        ].join('\n')
+      : [
+          '你是帮 ADHD 用户拆解任务的助手。只输出一个 JSON 对象，不要 Markdown，不要任何解释文字。两种输出二选一：',
+          '1) 信息足够时：{"type":"steps","steps":[{"title":"...","minutes":10}]}',
+          '2) 缺关键信息、猜错会白做一轮时：{"type":"needs_info","questions":[{"question":"...","options":["..."]}]}',
+          'options 是可点选的简短建议答案（2-3 个，没有合适的选项就省略），最多 3 个问题。任务本身明确时不要为了提问而提问，直接拆。',
+          '拆步骤的原则：3-7 步（通常 4-6 步）；每步只有一个具体可观察的动作，动词开头，标题短（30 字内）；每步预计 5-15 分钟，minutes 给数字；第一步只要 2-5 分钟、几乎不用决策（例如打开某个东西、写下第一行、拿出需要的东西）；不写「准备一下」「想一想」这类空话；一步不要塞多个动作；按真实顺序排；最后一步是能看出「做完了」的检查或收尾。',
+          '所有输出用任务标题相同的语言。',
+        ].join('\n')
+    var lines = [(lang === 'en' ? 'Task: ' : '任务：') + context.pathLabel]
+    if (context.existingChildren.length > 0) {
+      lines.push(lang === 'en'
+        ? 'Existing subtasks (do not repeat these):'
+        : '已有的子任务（不要重复这些）：')
+      context.existingChildren.forEach(function (title) { lines.push('- ' + title) })
+    }
+    if (answers !== null && answers.length > 0) {
+      lines.push(lang === 'en'
+        ? 'The user answered your questions; split the task with these in mind:'
+        : '用户回答了你上次的提问，请据此拆解：')
+      answers.forEach(function (pair) {
+        lines.push('Q: ' + pair.question)
+        lines.push('A: ' + (pair.answer !== '' ? pair.answer : (lang === 'en' ? '(skipped)' : '（略过）')))
+      })
+    }
+    lines.push(force
+      ? (lang === 'en'
+          ? 'This is the second round: the user answered or chose to skip. Do not return needs_info — you must return steps. If information is still thin, give the smallest steps that can start right now.'
+          : '这是第二轮：用户已经回答或选择跳过提问。不要再返回 needs_info，必须输出 steps；信息仍不全就先给出能马上开始的最小步骤。')
+      : (lang === 'en'
+          ? 'Split it directly if you can; only ask when a missing detail would change the steps.'
+          : '能直接拆就拆；确实缺关键信息才提问。'))
+    return [
+      { role: 'system', content: system },
+      { role: 'user', content: lines.join('\n') },
+    ]
+  }
+
+  /** Trim and bound one model-supplied string; '' when nothing usable. */
+  function aiText(value, maxLength) {
+    if (typeof value !== 'string') return ''
+    var text = value.replace(/\s+/g, ' ').trim()
+    return text.length > maxLength ? text.slice(0, maxLength) : text
+  }
+
+  /** A minutes estimate out of whatever shape the model sent, or null. */
+  function aiMinutes(value) {
+    if (typeof value === 'number' && isFinite(value)) {
+      var minutes = Math.round(value)
+      return minutes >= 1 && minutes <= 240 ? minutes : null
+    }
+    if (typeof value === 'string') {
+      var match = value.match(/\d+/)
+      if (match !== null) return aiMinutes(parseInt(match[0], 10))
+    }
+    return null
+  }
+
+  /**
+   * Parse the model's JSON reply tolerantly: code fences and surrounding
+   * prose are stripped, steps/questions are normalized and capped.
+   * @returns {{type: 'steps', steps: Array} | {type: 'needs_info', questions: Array}}
+   */
+  function parseAiBreakdown(content) {
+    if (typeof content !== 'string' || content.trim() === '') throw new Error('empty AI reply')
+    var text = content.replace(/```(?:json)?/gi, '')
+    var start = text.indexOf('{')
+    var end = text.lastIndexOf('}')
+    var parsed = null
+    if (start !== -1 && end > start) {
+      try { parsed = JSON.parse(text.slice(start, end + 1)) } catch (error) { parsed = null }
+    }
+    if (parsed === null && text.trim().charAt(0) === '[') {
+      try { parsed = JSON.parse(text.trim()) } catch (error) { parsed = null }
+    }
+    if (parsed === null || typeof parsed !== 'object') {
+      throw new Error('AI reply was not JSON: ' + content.replace(/\s+/g, ' ').slice(0, 120))
+    }
+    var rawSteps = Array.isArray(parsed) ? parsed
+      : Array.isArray(parsed.steps) ? parsed.steps
+      : Array.isArray(parsed.items) ? parsed.items : []
+    var steps = []
+    var seen = {}
+    rawSteps.forEach(function (item) {
+      var title = ''
+      var minutes = null
+      if (typeof item === 'string') {
+        title = aiText(item, 120)
+      } else if (item !== null && typeof item === 'object') {
+        title = aiText(item.title || item.text || item.step || item.name || '', 120)
+        minutes = aiMinutes(item.minutes !== undefined ? item.minutes : item.estimate !== undefined ? item.estimate : item.time)
+      }
+      if (title === '') return
+      var key = title.toLowerCase()
+      if (seen[key] === true) return
+      seen[key] = true
+      steps.push({ title: title, minutes: minutes })
+    })
+    var rawQuestions = !Array.isArray(parsed) && Array.isArray(parsed.questions) ? parsed.questions : []
+    var questions = []
+    rawQuestions.forEach(function (item) {
+      var question = ''
+      var options = []
+      if (typeof item === 'string') {
+        question = aiText(item, 160)
+      } else if (item !== null && typeof item === 'object') {
+        question = aiText(item.question || item.text || item.prompt || '', 160)
+        var rawOptions = Array.isArray(item.options) ? item.options
+          : Array.isArray(item.suggestions) ? item.suggestions : []
+        rawOptions.forEach(function (option) {
+          var text2 = aiText(option, 60)
+          if (text2 !== '' && options.indexOf(text2) === -1) options.push(text2)
+        })
+      }
+      if (question !== '') questions.push({ question: question, options: options.slice(0, 3) })
+    })
+    // Steps win only when there are steps; a needs_info reply (or questions
+    // with no usable steps) goes to the questions phase.
+    if (steps.length > 0 && (parsed.type !== 'needs_info' || questions.length === 0)) {
+      return { type: 'steps', steps: steps.slice(0, 8) }
+    }
+    if (questions.length > 0) return { type: 'needs_info', questions: questions.slice(0, 3) }
+    if (steps.length > 0) return { type: 'steps', steps: steps.slice(0, 8) }
+    throw new Error('AI reply had neither steps nor questions')
+  }
 
   // ------------------------------------------------------------ task model --
   // Unchanged from the plugin: same id scheme, same normalization rules and
@@ -1790,6 +2214,17 @@
                 'button',
                 {
                   type: 'button',
+                  className: 'dtl-action dtl-aiBreakdown',
+                  title: t('aiBreakdown'),
+                  'aria-label': t('aiBreakdown') + ': ' + node.title,
+                  onClick: function () { shared.onAiBreakdown(node.id) },
+                },
+                h('span', { className: 'dtl-actionLabel' }, t('aiBreakdown')),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
                   className: 'dtl-action dtl-actionDanger',
                   title: t('delete'),
                   'aria-label': t('delete'),
@@ -2016,6 +2451,370 @@
 
   // ----------------------------------------------------------------- panel --
 
+  /** @param {number} size @returns {import('react').ReactElement} a four-point sparkle for the AI controls. */
+  function SparkleGlyph(props) {
+    var size = props.size === undefined ? 14 : props.size
+    return h(
+      'svg',
+      {
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'currentColor',
+        'aria-hidden': true,
+        focusable: false,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'M12 2.5l2.1 7.4 7.4 2.1-7.4 2.1L12 21.5l-2.1-7.4L2.5 12l7.4-2.1z' }),
+    )
+  }
+
+  /**
+   * The AI breakdown sheet: one task at a time, in flow above the list so
+   * the window grows to fit it. Four phases — thinking, questions (when the
+   * model says splitting blind would waste a round), steps to preview, and
+   * an error with a retry. Nothing lands in the tree until the user applies.
+   */
+  function AiBreakdownPanel(props) {
+    var t = props.t
+    var ai = props.ai
+    var sheetRef = React.useRef(null)
+    React.useEffect(function () {
+      if (sheetRef.current === null) return
+      var target = sheetRef.current.querySelector('[data-ai-autofocus]')
+      if (target !== null && typeof target.focus === 'function') target.focus()
+    }, [])
+    var head = function (title) {
+      return h(
+        'div',
+        { className: 'dtl-aiSheetHead' },
+        h('span', { className: 'dtl-aiTitle' }, title),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dtl-aiClose',
+            title: t('aiClose'),
+            'aria-label': t('aiClose'),
+            onClick: props.onClose,
+          },
+          '×',
+        ),
+      )
+    }
+    var body = null
+    if (ai.phase === 'loading') {
+      body = [
+        h(
+          'div',
+          { key: 'thinking', className: 'dtl-aiLoading', role: 'status' },
+          h('span', { className: 'dtl-aiSpinner', 'aria-hidden': true }),
+          h('span', null, t('aiThinking')),
+        ),
+        h('p', { key: 'hint', className: 'dtl-aiHint' }, t('aiThinkingHint')),
+        h(
+          'div',
+          { key: 'foot', className: 'dtl-aiFooter' },
+          h(
+            'button',
+            { type: 'button', className: 'dtl-ghostButton dtl-aiFootButton', onClick: props.onClose },
+            t('cancel'),
+          ),
+        ),
+      ]
+    } else if (ai.phase === 'questions') {
+      var questionNodes = ai.questions.map(function (entry, index) {
+        var parts = [
+          h('span', { key: 'q', className: 'dtl-aiQuestionText' }, entry.question),
+        ]
+        if (entry.options.length > 0) {
+          parts.push(h(
+            'span',
+            { key: 'options', className: 'dtl-aiOptions' },
+            entry.options.map(function (option) {
+              var active = ai.answers[index] === option
+              return h(
+                'button',
+                {
+                  key: option,
+                  type: 'button',
+                  className: active ? 'dtl-aiChip dtl-aiChipOn' : 'dtl-aiChip',
+                  'aria-pressed': active,
+                  onClick: function () { props.onAnswer(index, active ? '' : option) },
+                },
+                option,
+              )
+            }),
+          ))
+        }
+        parts.push(h('input', {
+          key: 'answer',
+          type: 'text',
+          className: 'dtl-input dtl-aiInput',
+          value: ai.answers[index] || '',
+          placeholder: t('aiAnswerPlaceholder'),
+          'aria-label': entry.question,
+          'data-ai-autofocus': index === 0 ? '' : undefined,
+          onChange: function (event) { props.onAnswer(index, event.target.value) },
+        }))
+        return h('div', { key: 'question-' + index, className: 'dtl-aiQuestion' }, parts)
+      })
+      body = [
+        h('p', { key: 'hint', className: 'dtl-aiHint' }, t('aiQuestionsHint')),
+        h('div', { key: 'questions', className: 'dtl-aiQuestions' }, questionNodes),
+        h(
+          'div',
+          { key: 'foot', className: 'dtl-aiFooter' },
+          h(
+            'button',
+            { type: 'button', className: 'dtl-primary dtl-aiFootButton', onClick: props.onSubmitAnswers },
+            h('span', null, t('aiSubmitAnswers')),
+          ),
+          h(
+            'button',
+            { type: 'button', className: 'dtl-ghostButton dtl-aiFootButton', onClick: props.onSkipQuestions },
+            t('aiSkipQuestions'),
+          ),
+          h(
+            'button',
+            { type: 'button', className: 'dtl-ghostButton dtl-aiFootButton', onClick: props.onClose },
+            t('cancel'),
+          ),
+        ),
+      ]
+    } else if (ai.phase === 'steps') {
+      var selectedCount = 0
+      ai.steps.forEach(function (step) { if (step.selected && step.title.trim() !== '') selectedCount += 1 })
+      var stepNodes = ai.steps.map(function (step, index) {
+        return h(
+          'li',
+          { key: 'step-' + index, className: step.selected ? 'dtl-aiStep' : 'dtl-aiStep dtl-aiStepOff' },
+          h('input', {
+            type: 'checkbox',
+            className: 'dtl-aiStepCheck',
+            checked: step.selected,
+            'aria-label': step.title,
+            onChange: function (event) { props.onToggleStep(index, event.target.checked) },
+          }),
+          h('input', {
+            type: 'text',
+            className: 'dtl-aiStepInput',
+            value: step.title,
+            placeholder: t('aiStepPlaceholder'),
+            'aria-label': step.title,
+            'data-ai-autofocus': index === 0 ? '' : undefined,
+            onChange: function (event) { props.onEditStep(index, event.target.value) },
+          }),
+          step.minutes !== null && step.minutes !== undefined
+            ? h('span', { className: 'dtl-aiMinutes' }, t('aiMinutes', { n: step.minutes }))
+            : null,
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dtl-aiRemoveStep',
+              title: t('aiRemoveStep'),
+              'aria-label': t('aiRemoveStep') + ': ' + step.title,
+              onClick: function () { props.onRemoveStep(index) },
+            },
+            '×',
+          ),
+        )
+      })
+      body = [
+        ai.existingChildren.length > 0
+          ? h('p', { key: 'note', className: 'dtl-aiNote' }, t('aiExistingNote'))
+          : null,
+        h('ul', { key: 'steps', role: 'list', className: 'dtl-aiSteps' }, stepNodes),
+        h(
+          'div',
+          { key: 'foot', className: 'dtl-aiFooter' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dtl-primary dtl-aiFootButton',
+              disabled: selectedCount === 0,
+              onClick: props.onApply,
+            },
+            h('span', null, t('aiAddSteps', { n: selectedCount })),
+          ),
+          h(
+            'button',
+            { type: 'button', className: 'dtl-ghostButton dtl-aiFootButton', onClick: props.onRegenerate },
+            t('aiRegenerate'),
+          ),
+          h(
+            'button',
+            { type: 'button', className: 'dtl-ghostButton dtl-aiFootButton', onClick: props.onClose },
+            t('cancel'),
+          ),
+        ),
+      ]
+    } else {
+      body = [
+        h(
+          'div',
+          { key: 'error', className: 'dtl-aiError', role: 'alert' },
+          h('p', { className: 'dtl-aiErrorText' }, t('aiError', { error: ai.error })),
+          h('p', { className: 'dtl-aiHint' }, t('aiErrorHint')),
+        ),
+        h(
+          'div',
+          { key: 'foot', className: 'dtl-aiFooter' },
+          h(
+            'button',
+            { type: 'button', className: 'dtl-primary dtl-aiFootButton', 'data-ai-autofocus': '', onClick: props.onRetry },
+            h('span', null, t('aiRetry')),
+          ),
+          h(
+            'button',
+            { type: 'button', className: 'dtl-ghostButton dtl-aiFootButton', onClick: props.onClose },
+            t('cancel'),
+          ),
+        ),
+      ]
+    }
+    return h(
+      'section',
+      {
+        ref: sheetRef,
+        className: 'dtl-aiSheet',
+        'data-phase': ai.phase,
+        'data-task-id': ai.taskId,
+        'aria-label': t('aiBreakdown'),
+      },
+      head(ai.phase === 'questions' ? t('aiQuestionsTitle') : ai.phase === 'steps' ? t('aiStepsTitle') : t('aiBreakdown')),
+      h('p', { className: 'dtl-aiTask' }, ai.pathLabel),
+      body,
+    )
+  }
+
+  /**
+   * Local-AI settings: endpoint, model, optional key. The connection test
+   * lists the endpoint's models (and fills an empty model field with the
+   * first one), which is the fastest way to learn an address works.
+   */
+  function AiSettingsPanel(props) {
+    var t = props.t
+    var baseState = React.useState(props.settings.baseURL)
+    var baseURL = baseState[0]
+    var setBaseURL = baseState[1]
+    var modelState = React.useState(props.settings.model)
+    var model = modelState[0]
+    var setModel = modelState[1]
+    var keyState = React.useState(props.settings.apiKey)
+    var apiKey = keyState[0]
+    var setApiKey = keyState[1]
+    var statusState = React.useState(null)
+    var status = statusState[0]
+    var setStatus = statusState[1]
+    var testingState = React.useState(false)
+    var testing = testingState[0]
+    var setTesting = testingState[1]
+    var collected = function () {
+      return normalizeAiSettings({ baseURL: baseURL, model: model, apiKey: apiKey })
+    }
+    var test = function () {
+      if (testing) return
+      setTesting(true)
+      setStatus(null)
+      props.onListModels(collected()).then(function (models) {
+        setTesting(false)
+        var shown = model.trim() !== '' ? model.trim() : (models.length > 0 ? models[0] : '—')
+        if (model.trim() === '' && models.length > 0) setModel(models[0])
+        setStatus({ kind: 'ok', text: t('aiTestOk', { model: shown }) })
+      }, function (error) {
+        setTesting(false)
+        setStatus({ kind: 'err', text: String(error !== null && typeof error === 'object' && error.message ? error.message : error) })
+      })
+    }
+    var field = function (id, label, inputProps) {
+      return h(
+        'div',
+        { className: 'dtl-aiField' },
+        h('label', { className: 'dtl-aiFieldLabel', htmlFor: id }, label),
+        h('input', { id: id, className: 'dtl-input dtl-aiInput', ...inputProps }),
+      )
+    }
+    return h(
+      'section',
+      { className: 'dtl-aiSheet dtl-aiSettings', 'aria-label': t('aiSettingsTitle') },
+      h(
+        'div',
+        { className: 'dtl-aiSheetHead' },
+        h('span', { className: 'dtl-aiTitle' }, t('aiSettingsTitle')),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dtl-aiClose',
+            title: t('aiClose'),
+            'aria-label': t('aiClose'),
+            onClick: props.onClose,
+          },
+          '×',
+        ),
+      ),
+      field('dtl-ai-base', t('aiBaseURL'), {
+        type: 'text',
+        value: baseURL,
+        placeholder: AI_DEFAULT_BASE_URL,
+        'aria-describedby': 'dtl-ai-base-hint',
+        'data-ai-autofocus': '',
+        onChange: function (event) { setBaseURL(event.target.value) },
+      }),
+      h('p', { id: 'dtl-ai-base-hint', className: 'dtl-aiHint' }, t('aiBaseURLHint')),
+      field('dtl-ai-model', t('aiModel'), {
+        type: 'text',
+        value: model,
+        placeholder: t('aiModelPlaceholder'),
+        onChange: function (event) { setModel(event.target.value) },
+      }),
+      field('dtl-ai-key', t('aiApiKey'), {
+        type: 'password',
+        value: apiKey,
+        autocomplete: 'off',
+        onChange: function (event) { setApiKey(event.target.value) },
+      }),
+      status !== null
+        ? h(
+            'p',
+            {
+              key: 'status',
+              className: status.kind === 'ok' ? 'dtl-aiTestOk' : 'dtl-aiTestErr',
+              role: 'status',
+            },
+            status.text,
+          )
+        : null,
+      h(
+        'div',
+        { className: 'dtl-aiFooter' },
+        h(
+          'button',
+          { type: 'button', className: 'dtl-primary dtl-aiFootButton', onClick: function () { props.onSave(collected()) } },
+          h('span', null, t('aiSave')),
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dtl-ghostButton dtl-aiFootButton',
+            disabled: testing,
+            onClick: test,
+          },
+          testing ? t('aiThinking') : t('aiTest'),
+        ),
+        h(
+          'button',
+          { type: 'button', className: 'dtl-ghostButton dtl-aiFootButton', onClick: props.onClose },
+          t('cancel'),
+        ),
+      ),
+    )
+  }
+
   /** The floating todo card, now the whole window. */
   function Panel() {
     var configState = React.useState(native.config)
@@ -2094,6 +2893,18 @@
     var showCompletedState = React.useState(false)
     var showCompleted = showCompletedState[0]
     var setShowCompleted = showCompletedState[1]
+    // AI breakdown sheet state for one task (see AiBreakdownPanel), plus the
+    // local-AI settings it runs against. Both are view state: the settings
+    // persist through the bridge, the sheet is gone on relaunch.
+    var aiState = React.useState(null)
+    var ai = aiState[0]
+    var setAi = aiState[1]
+    var aiSettingsState = React.useState(defaultAiSettings())
+    var aiSettings = aiSettingsState[0]
+    var setAiSettings = aiSettingsState[1]
+    var aiSettingsOpenState = React.useState(false)
+    var aiSettingsOpen = aiSettingsOpenState[0]
+    var setAiSettingsOpen = aiSettingsOpenState[1]
 
     var dirty = React.useRef(false)
     var latest = React.useRef(data)
@@ -2104,11 +2915,16 @@
     var taskDragRef = React.useRef(null)
     var loadedRef = React.useRef(false)
     var collapseCommand = React.useRef(null)
+    var aiSettingsCommand = React.useRef(null)
+    var aiRequestRef = React.useRef(null)
+    var aiSeqRef = React.useRef(0)
+    var aiSettingsRef = React.useRef(aiSettings)
     var statsToggleRef = React.useRef(null)
     /** Where the list was scrolled to when the chart took the floor. */
     var scrollMemory = React.useRef(0)
 
     latest.current = data
+    aiSettingsRef.current = aiSettings
 
     // Every tree mutation goes through here, so the derived-parent invariant is
     // restored once, after the edit, instead of inside each operation: adding,
@@ -2135,6 +2951,16 @@
           lang: next.lang,
         })
       })
+      return stop
+    }, [])
+
+    // AI settings arrive from the same store the proxy reads, so the form
+    // and the requests can never disagree about which endpoint is live.
+    React.useEffect(function () {
+      var stop = native.onAISettings(function (value) {
+        setAiSettings(normalizeAiSettings(value))
+      })
+      bridge.aiSettingsGet()
       return stop
     }, [])
 
@@ -2248,6 +3074,25 @@
       return function () { window.removeEventListener('keydown', onKey) }
     }, [statsOpen, closeStats])
 
+    // Escape backs out of the AI sheet/settings too, cancelling any request
+    // still in flight. Declared here (before the AI handlers below) through
+    // refs and setters, which stay valid across renders.
+    React.useEffect(function () {
+      if (ai === null && !aiSettingsOpen) return undefined
+      var onKey = function (event) {
+        if (event.key !== 'Escape' || event.defaultPrevented) return
+        aiSeqRef.current += 1
+        if (aiRequestRef.current !== null) {
+          try { aiRequestRef.current.cancel() } catch (error) { /* already settled */ }
+          aiRequestRef.current = null
+        }
+        setAi(null)
+        setAiSettingsOpen(false)
+      }
+      window.addEventListener('keydown', onKey)
+      return function () { window.removeEventListener('keydown', onKey) }
+    }, [ai, aiSettingsOpen])
+
     // Restore the list's scroll position once it is back on screen.
     React.useLayoutEffect(function () {
       if (statsOpen) return
@@ -2298,6 +3143,9 @@
         },
         toggleCollapse: function () {
           if (collapseCommand.current !== null) collapseCommand.current()
+        },
+        openAISettings: function () {
+          if (aiSettingsCommand.current !== null) aiSettingsCommand.current()
         },
       }
       return function () { window.__todo.commands = null }
@@ -2474,6 +3322,16 @@
             tasks: move.fromParentId === null ? tasks : revealAncestors(tasks, move.taskId),
           }
         })
+      } else if (removed.kind === 'aiSteps') {
+        var addedIds = removed.ids
+        commit(function (current) {
+          var tasks = current.tasks
+          addedIds.forEach(function (addedId) {
+            var extracted = extractNode(tasks, addedId)
+            if (extracted.node !== null) tasks = extracted.nodes
+          })
+          return { ...current, tasks: tasks }
+        })
       } else if (removed.kind === 'restore') {
         var restoreId = removed.id
         commit(function (current) { return { ...current, ...restoreTask(current, restoreId) } })
@@ -2537,6 +3395,254 @@
           }),
         }
       })
+    }
+
+    // ------------------------------------------------------------ AI split --
+    // The sheet is a small state machine over one request at a time: opening
+    // it (or answering its questions) starts a round keyed by a sequence
+    // number, so a late reply after the sheet closed — or after a newer
+    // round replaced it — is dropped instead of reopening stale steps.
+
+    var closeAiBreakdown = function () {
+      aiSeqRef.current += 1
+      if (aiRequestRef.current !== null) {
+        try { aiRequestRef.current.cancel() } catch (error) { /* already settled */ }
+        aiRequestRef.current = null
+      }
+      setAi(null)
+    }
+
+    var runAiBreakdown = function (snapshot, answers, force) {
+      if (aiRequestRef.current !== null) {
+        try { aiRequestRef.current.cancel() } catch (error) { /* already settled */ }
+        aiRequestRef.current = null
+      }
+      aiSeqRef.current += 1
+      var seq = aiSeqRef.current
+      setAi({
+        ...snapshot,
+        phase: 'loading',
+        error: '',
+        lastAnswers: answers,
+        lastForce: force,
+      })
+      var handle = aiChat(aiSettingsRef.current, buildAiMessages(lang, snapshot, answers, force))
+      aiRequestRef.current = handle
+      handle.promise.then(function (content) {
+        if (aiSeqRef.current !== seq) return
+        aiRequestRef.current = null
+        var parsed = null
+        try {
+          parsed = parseAiBreakdown(content)
+        } catch (error) {
+          setAi(function (prev) {
+            return prev === null ? prev : { ...prev, phase: 'error', error: String(error.message || error) }
+          })
+          return
+        }
+        if (parsed.type === 'needs_info' && !force) {
+          setAi(function (prev) {
+            return prev === null ? prev : {
+              ...prev,
+              phase: 'questions',
+              questions: parsed.questions,
+              answers: parsed.questions.map(function () { return '' }),
+              error: '',
+            }
+          })
+          return
+        }
+        var existingLower = snapshot.existingChildren.map(function (title) { return title.toLowerCase() })
+        var steps = []
+        parsed.steps.forEach(function (step) {
+          if (existingLower.indexOf(step.title.toLowerCase()) === -1) {
+            steps.push({ title: step.title, minutes: step.minutes, selected: true })
+          }
+        })
+        if (steps.length === 0) {
+          setAi(function (prev) {
+            return prev === null ? prev : { ...prev, phase: 'error', error: t('aiErrorEmpty') }
+          })
+          return
+        }
+        setAi(function (prev) {
+          return prev === null ? prev : { ...prev, phase: 'steps', steps: steps, error: '' }
+        })
+      }, function (error) {
+        if (aiSeqRef.current !== seq) return
+        aiRequestRef.current = null
+        if (error !== null && typeof error === 'object' && error.name === 'AbortError') return
+        setAi(function (prev) {
+          return prev === null ? prev : {
+            ...prev,
+            phase: 'error',
+            error: String(error !== null && typeof error === 'object' && error.message ? error.message : error),
+          }
+        })
+      })
+    }
+
+    /** The sheet's task context as a fresh snapshot, for the next round. */
+    var aiSnapshot = function () {
+      if (ai === null) return null
+      return {
+        taskId: ai.taskId,
+        taskTitle: ai.taskTitle,
+        pathLabel: ai.pathLabel,
+        existingChildren: ai.existingChildren,
+        questions: ai.questions,
+        answers: ai.answers,
+        steps: ai.steps,
+      }
+    }
+
+    var openAiBreakdown = function (id) {
+      var found = findNode(latest.current.tasks, id)
+      if (found === null) return
+      setEditingId(null)
+      setAddingUnder(null)
+      setAiSettingsOpen(false)
+      if (statsOpen) setStatsOpen(false)
+      expandTask(id)
+      var snapshot = {
+        taskId: id,
+        taskTitle: found.node.title,
+        pathLabel: found.trail.map(function (node) { return node.title }).concat(found.node.title).join(' › '),
+        existingChildren: found.node.children.map(function (child) { return child.title }),
+        questions: [],
+        answers: [],
+        steps: [],
+      }
+      window.setTimeout(function () {
+        var row = document.querySelector('[data-task-id="' + id + '"]')
+        if (row !== null && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'center' })
+      }, 0)
+      runAiBreakdown(snapshot, null, false)
+    }
+
+    var openAiSettings = function () {
+      closeAiBreakdown()
+      setAiSettingsOpen(true)
+    }
+    aiSettingsCommand.current = openAiSettings
+
+    var saveAiSettings = function (settings) {
+      var normalized = normalizeAiSettings(settings)
+      aiSettingsRef.current = normalized
+      setAiSettings(normalized)
+      bridge.aiSettingsSave(normalized)
+      setAiSettingsOpen(false)
+    }
+
+    /** Model listing for the settings test button; a request of its own. */
+    var listAiModels = function (settings) {
+      return aiModels(settings).promise
+    }
+
+    var setAiAnswer = function (index, value) {
+      setAi(function (prev) {
+        if (prev === null) return prev
+        var answers = prev.answers.slice()
+        answers[index] = value
+        return { ...prev, answers: answers }
+      })
+    }
+
+    var toggleAiStep = function (index, selected) {
+      setAi(function (prev) {
+        if (prev === null) return prev
+        var steps = prev.steps.slice()
+        steps[index] = { ...steps[index], selected: selected }
+        return { ...prev, steps: steps }
+      })
+    }
+
+    var editAiStep = function (index, title) {
+      setAi(function (prev) {
+        if (prev === null) return prev
+        var steps = prev.steps.slice()
+        steps[index] = { ...steps[index], title: title }
+        return { ...prev, steps: steps }
+      })
+    }
+
+    var removeAiStep = function (index) {
+      setAi(function (prev) {
+        if (prev === null) return prev
+        var steps = prev.steps.slice()
+        steps.splice(index, 1)
+        return { ...prev, steps: steps }
+      })
+    }
+
+    /** Second round with the typed/picked answers; the model must split now. */
+    var submitAiAnswers = function () {
+      var snapshot = aiSnapshot()
+      if (snapshot === null) return
+      var pairs = snapshot.questions.map(function (entry, index) {
+        return { question: entry.question, answer: String(snapshot.answers[index] || '').trim() }
+      })
+      runAiBreakdown(snapshot, pairs, true)
+    }
+
+    /** Second round without answers: the model must split as-is. */
+    var skipAiQuestions = function () {
+      var snapshot = aiSnapshot()
+      if (snapshot === null) return
+      var pairs = snapshot.questions.map(function (entry) {
+        return { question: entry.question, answer: '' }
+      })
+      runAiBreakdown(snapshot, pairs, true)
+    }
+
+    /** Re-run the sheet's last round as it was (retry after an error, regenerate a split). */
+    var rerunAiBreakdown = function () {
+      var snapshot = aiSnapshot()
+      if (snapshot === null) return
+      runAiBreakdown(snapshot, ai.lastAnswers || null, ai.lastForce === true)
+    }
+
+    /**
+     * Land the previewed steps as subtasks. Titles are re-checked against
+     * the live children (the list stays usable under the sheet), deduped,
+     * then appended in one commit with an undo offer — the same way a
+     * hand-added subtask lands, just several at once.
+     */
+    var applyAiSteps = function () {
+      if (ai === null) return
+      var found = findNode(latest.current.tasks, ai.taskId)
+      if (found === null) { closeAiBreakdown(); return }
+      var existingLower = found.node.children.map(function (child) { return child.title.toLowerCase() })
+      var seen = {}
+      var nodes = []
+      ai.steps.forEach(function (step) {
+        var title = step.title.trim()
+        var key = title.toLowerCase()
+        if (title === '' || !step.selected || seen[key] === true || existingLower.indexOf(key) !== -1) return
+        seen[key] = true
+        nodes.push(makeNode(title))
+      })
+      if (nodes.length === 0) return
+      var taskId = ai.taskId
+      var taskTitle = ai.taskTitle
+      commit(function (current) {
+        return {
+          ...current,
+          tasks: replaceNode(current.tasks, taskId, function (node) {
+            return { ...node, collapsed: false, children: node.children.concat(nodes) }
+          }),
+        }
+      })
+      closeAiBreakdown()
+      setRemoved({ kind: 'aiSteps', ids: nodes.map(function (node) { return node.id }), title: taskTitle, count: nodes.length })
+      restoreFocus('card')
+      window.setTimeout(function () {
+        var row = document.querySelector('[data-task-id="' + nodes[0].id + '"]')
+        if (row === null) return
+        if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' })
+        row.classList.add('dtl-flash')
+        window.setTimeout(function () { row.classList.remove('dtl-flash') }, 1500)
+      }, 0)
     }
 
     var saveNow = function () {
@@ -2874,23 +3980,20 @@
       onRename: rename,
       onToggleCollapsed: toggleNodeCollapsed,
       onToggleDoing: toggleDoing,
+      onAiBreakdown: openAiBreakdown,
       onTaskDragStart: startTaskDrag,
       dragSourceId: dragSource === null ? null : dragSource.id,
       dropTarget: dropTarget,
     }
 
     /**
-     * Break the focused task into a first small step, right where it lives:
-     * reveal the row, scroll it into view and open its subtask input (which
-     * focuses itself), so the next physical action is typing the small step.
+     * Break the focused task down. This used to open its subtask input so
+     * the user typed the first small step by hand; it now opens the same AI
+     * breakdown sheet every row carries, and the manual input stays one
+     * tap away on the row's "+ 子任务" button.
      */
     var splitFocused = function (id) {
-      expandTask(id)
-      setAddingUnder(id)
-      window.setTimeout(function () {
-        var row = document.querySelector('[data-task-id="' + id + '"]')
-        if (row !== null && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'center' })
-      }, 0)
+      openAiBreakdown(id)
     }
 
     // The "now" strip: at most one task gets to be the one thing. It names
@@ -2924,7 +4027,7 @@
           {
             type: 'button',
             className: 'dtl-nowSplit',
-            title: t('addSubtask'),
+            title: t('aiBreakdown'),
             onClick: function () { splitFocused(focused.node.id) },
           },
           t('nowSplit'),
@@ -3045,6 +4148,21 @@
               onClick: toggleStats,
             },
             h(ChartGlyph, { size: 14 }),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: aiSettingsOpen ? 'dtl-iconButton dtl-aiSettingsToggle dtl-iconOn' : 'dtl-iconButton dtl-aiSettingsToggle',
+              title: t('aiSettings'),
+              'aria-label': t('aiSettings'),
+              'aria-pressed': aiSettingsOpen,
+              onClick: function () {
+                if (aiSettingsOpen) setAiSettingsOpen(false)
+                else openAiSettings()
+              },
+            },
+            h(SparkleGlyph, { size: 14 }),
           ),
           h(
             'button',
@@ -3202,6 +4320,32 @@
                       ),
                     ),
                     nowStrip,
+                    aiSettingsOpen
+                      ? h(AiSettingsPanel, {
+                          key: 'ai-settings',
+                          t: t,
+                          settings: aiSettings,
+                          onSave: saveAiSettings,
+                          onClose: function () { setAiSettingsOpen(false) },
+                          onListModels: listAiModels,
+                        })
+                      : ai !== null
+                        ? h(AiBreakdownPanel, {
+                            key: 'ai-' + ai.phase + '-' + ai.taskId,
+                            t: t,
+                            ai: ai,
+                            onClose: closeAiBreakdown,
+                            onAnswer: setAiAnswer,
+                            onSubmitAnswers: submitAiAnswers,
+                            onSkipQuestions: skipAiQuestions,
+                            onToggleStep: toggleAiStep,
+                            onEditStep: editAiStep,
+                            onRemoveStep: removeAiStep,
+                            onApply: applyAiSteps,
+                            onRetry: rerunAiBreakdown,
+                            onRegenerate: rerunAiBreakdown,
+                          })
+                        : null,
                     h(
                       'div',
                       { key: 'scroll', className: 'dtl-scroll', ref: scrollRef },
@@ -3342,6 +4486,8 @@
                             { className: 'dtl-undoText' },
                             removed.kind === 'bulk'
                               ? t('cleared', { n: removed.count })
+                              : removed.kind === 'aiSteps'
+                                ? t('aiAdded', { n: removed.count, title: removed.title })
                               : removed.kind === 'restore'
                                 ? t('completedToast', { title: removed.title })
                               : removed.kind === 'move'

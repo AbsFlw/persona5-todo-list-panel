@@ -348,7 +348,7 @@ const flow = {
       `)
       assertEqual(view.opacity, '1', 'the action bar starts transparent')
       assertEqual(view.visibility, 'visible', 'the action bar starts hidden')
-      assertEqual(view.labels, ['正在做', '重命名', '+ 子任务', '删除'], 'the button words')
+      assertEqual(view.labels, ['正在做', '重命名', '+ 子任务', 'AI 拆解', '删除'], 'the button words')
       assert(view.checkSize >= 26, `the checkbox is small: ${view.checkSize}px`)
     })
 

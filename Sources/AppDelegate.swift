@@ -125,6 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         add(to: menu, title: L("回到屏幕中央", "Recenter on screen"), action: #selector(menuRecenter), key: "")
 
+        add(to: menu, title: L("AI 拆解设置…", "AI breakdown settings…"), action: #selector(menuAISettings), key: "")
+
         menu.addItem(.separator())
         menu.addItem(languageItem(current: controller.languagePreference))
         menu.addItem(themeItem(current: controller.theme))
@@ -231,6 +233,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recenterItem.target = self
         menu.addItem(recenterItem)
 
+        let aiSettingsItem = NSMenuItem(title: L("AI 拆解设置…", "AI breakdown settings…"), action: #selector(menuAISettings), keyEquivalent: "")
+        aiSettingsItem.target = self
+        menu.addItem(aiSettingsItem)
+
         menu.addItem(.separator())
 
         let hideItem = NSMenuItem(title: L("隐藏面板", "Hide panel"), action: #selector(menuToggleVisibility), keyEquivalent: "")
@@ -295,6 +301,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func menuRecenter() {
         controller?.recenter()
+    }
+
+    @objc func menuAISettings() {
+        controller?.openAISettings()
     }
 
     @objc func menuLanguage(_ sender: NSMenuItem) {
