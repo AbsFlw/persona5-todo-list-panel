@@ -67,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func screensChanged() {
-        controller?.recenterIfOffscreen()
+        controller?.moveBackOnScreenIfOffscreen()
     }
 
     // MARK: Menu bar
@@ -122,8 +122,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             key: ""
         )
         collapsedItem.state = controller.isCollapsed ? .on : .off
-
-        add(to: menu, title: L("回到屏幕中央", "Recenter on screen"), action: #selector(menuRecenter), key: "")
 
         add(to: menu, title: L("AI 拆解设置…", "AI breakdown settings…"), action: #selector(menuAISettings), key: "")
 
@@ -229,10 +227,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         collapseItem.target = self
         menu.addItem(collapseItem)
 
-        let recenterItem = NSMenuItem(title: L("回到屏幕中央", "Recenter on screen"), action: #selector(menuRecenter), keyEquivalent: "")
-        recenterItem.target = self
-        menu.addItem(recenterItem)
-
         let aiSettingsItem = NSMenuItem(title: L("AI 拆解设置…", "AI breakdown settings…"), action: #selector(menuAISettings), keyEquivalent: "")
         aiSettingsItem.target = self
         menu.addItem(aiSettingsItem)
@@ -297,10 +291,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func menuToggleCollapse() {
         controller?.toggleCollapse()
         rebuildStatusMenu()
-    }
-
-    @objc func menuRecenter() {
-        controller?.recenter()
     }
 
     @objc func menuAISettings() {

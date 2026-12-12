@@ -392,14 +392,15 @@ const flow = {
     ]))
 
     await test('losing focus mid-rename leaves the panel and the edit alone', async () => {
+      // Renaming is double-click-only now (no button): drive it the way
+      // a user does, on the title itself.
       const started = await page.client.evaluate(`
-        const buttons = document.querySelectorAll('[data-task-id="a"] .dtl-actions button')
-        const rename = [...buttons].find((button) => button.textContent.includes('重命名'))
-        if (!rename) return false
-        rename.click()
+        const title = document.querySelector('[data-task-id="a"] .dtl-title')
+        if (title === null) return false
+        title.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
         return true
       `)
-      assert(started, 'the rename button was not found')
+      assert(started, 'the task title was not found')
       await page.waitFor("document.querySelector('.dtl-inlineEdit input') !== null", 'rename editor')
       await page.client.evaluate(`
         const input = document.querySelector('.dtl-inlineEdit input')

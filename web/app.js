@@ -54,7 +54,6 @@
     delete: 'Delete',
     cancel: 'Cancel',
     renameHint: 'Double-click to rename',
-    rename: 'Rename',
     childCount: '{n} subtasks left',
     deleted: 'Deleted “{title}”',
     undo: 'Undo',
@@ -72,7 +71,6 @@
     alreadyRoot: 'Already at the top level',
     moved: 'Moved “{title}” under “{target}”',
     movedRoot: 'Moved “{title}” to the top level',
-    resetPosition: 'Recenter on screen',
     childOne: '1 subtask left',
     collapseSubtasks: 'Collapse subtasks',
     expandSubtasks: 'Expand subtasks',
@@ -203,7 +201,6 @@
     delete: '删除',
     cancel: '取消',
     renameHint: '双击可重命名',
-    rename: '重命名',
     childCount: '还剩 {n} 个子任务',
     deleted: '已删除「{title}」',
     undo: '撤销',
@@ -221,7 +218,6 @@
     alreadyRoot: '已在顶层',
     moved: '已将「{title}」移到「{target}」下',
     movedRoot: '已将「{title}」移回顶层',
-    resetPosition: '回到屏幕中央',
     childOne: '还剩 1 个子任务',
     collapseSubtasks: '收起子任务',
     expandSubtasks: '展开子任务',
@@ -370,7 +366,6 @@
         dragMove: function (x, y) { post({ type: 'dragMove', x: x, y: y }) },
         dragEnd: function () { post({ type: 'dragEnd' }) },
         togglePin: function () { post({ type: 'togglePin' }) },
-        recenter: function () { post({ type: 'recenter' }) },
         collapsed: function (value) { post({ type: 'collapsed', value: value }) },
         showMenu: function () { post({ type: 'showMenu' }) },
         ready: function () { post({ type: 'ready' }) },
@@ -401,7 +396,6 @@
       togglePin: function () {
         window.__todo.apply({ pinned: !window.__todo.config.pinned })
       },
-      recenter: function () {},
       collapsed: function () {},
       showMenu: function () {},
       ready: function () {},
@@ -2006,28 +2000,6 @@
   }
 
 
-  /** @param {{size?: number}} props @returns {import('react').ReactElement} */
-  function ResetGlyph(props) {
-    var size = props.size === undefined ? 14 : props.size
-    return h(
-      'svg',
-      {
-        width: size,
-        height: size,
-        viewBox: '0 0 16 16',
-        fill: 'none',
-        stroke: 'currentColor',
-        strokeWidth: 1.5,
-        strokeLinecap: 'round',
-        'aria-hidden': true,
-        focusable: false,
-        style: { display: 'block' },
-      },
-      h('path', { d: 'M2.8 8.2a5.2 5.2 0 1 1 1.7 3.8' }),
-      h('path', { d: 'M2.8 4.6v3.6h3.6' }),
-    )
-  }
-
   /** @param {{size?: number}} props @returns {import('react').ReactElement} play mark, for the DOING state. */
   function DoingGlyph(props) {
     var size = props.size === undefined ? 13 : props.size
@@ -2288,6 +2260,8 @@
               // Always visible, with words on them: an icon-only bar that
               // appears on hover asks to be decoded and remembered, which is
               // exactly the working memory a task list should not spend.
+              // Renaming deliberately has no button here: double-clicking
+              // the title (or anywhere on the row) is the one way in.
               h(
               'div',
               { className: 'dtl-actions' },
@@ -2330,17 +2304,6 @@
                     h(DoingGlyph, { size: 13 }),
                     h('span', { className: 'dtl-actionLabel' }, doing ? t('doingNow') : t('startDoing')),
                   ),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'dtl-action',
-                  title: t('rename'),
-                  'aria-label': t('rename'),
-                  onClick: function () { shared.onStartEdit(node.id) },
-                },
-                h('span', { className: 'dtl-actionLabel' }, t('rename')),
-              ),
               h(
                 'button',
                 {
@@ -2489,17 +2452,6 @@
                   },
                   h(DoingGlyph, { size: 13 }),
                   h('span', { className: 'dtl-actionLabel' }, doing ? t('doingNow') : t('startDoing')),
-                ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'dtl-action',
-                    title: t('rename'),
-                    'aria-label': t('rename'),
-                    onClick: function () { shared.onStartEdit(node.id) },
-                  },
-                  h('span', { className: 'dtl-actionLabel' }, t('rename')),
                 ),
                 h(
                   'button',
@@ -4553,17 +4505,6 @@
               onClick: togglePin,
             },
             h(PinGlyph, { size: 14 }),
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'dtl-iconButton',
-              title: t('resetPosition'),
-              'aria-label': t('resetPosition'),
-              onClick: function () { bridge.recenter() },
-            },
-            h(ResetGlyph, { size: 14 }),
           ),
           h(
             'button',

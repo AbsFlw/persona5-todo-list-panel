@@ -438,7 +438,10 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
     }
 
     /// Center horizontally, a little below the top of the active screen.
-    func recenter() {
+    /// Internal only: this recovers a panel a display change stranded
+    /// offscreen (see moveBackOnScreenIfOffscreen); there is no longer a
+    /// user-facing recentre button or menu item.
+    private func moveBackOnScreen() {
         guard let screen = panel.screen ?? NSScreen.main else { return }
         let visible = screen.visibleFrame
         let size = panel.frame.size
@@ -946,8 +949,6 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
             endDrag()
         case "togglePin":
             togglePin()
-        case "recenter":
-            recenter()
         case "collapsed":
             guard let value = body["value"] as? Bool else { return }
             noteCollapsed(value)
@@ -1075,12 +1076,12 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
     }
 
     /// Pull the panel back on screen after a display is added or removed.
-    func recenterIfOffscreen() {
+    func moveBackOnScreenIfOffscreen() {
         let screens = NSScreen.screens
         if screens.isEmpty { return }
         let frame = panel.frame
         if screens.contains(where: { $0.visibleFrame.intersects(frame) }) { return }
-        recenter()
+        moveBackOnScreen()
     }
 }
 

@@ -61,7 +61,7 @@ body {
   max-height: none;
 }
 
-/* The header carries five controls now (chart, pin, recenter, fold, grip) and
+/* The header carries four controls now (chart, pin, fold, grip) and
    the summary line under the title was already using every pixel of its 384px.
    Buy that space back from the chrome around the controls — slightly smaller
    icon buttons, a narrower grip, a tighter gap — instead of from the summary,
