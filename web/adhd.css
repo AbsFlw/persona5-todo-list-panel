@@ -1,0 +1,1141 @@
+/* Calm layer: the ADHD-friendly skin, replacing the Persona 5 print-shop
+ * language entirely. Loaded last, after the plugin stylesheet and the
+ * panel's own layers, so this file only overrides — the original sheets
+ * keep defining layout and state, this file only decides how they look.
+ *
+ * What changed, and why:
+ *
+ *   - Colour: phantom red, ink-black plates and aged cream paper are gone.
+ *     The panel is a quiet blue-grey in both modes (the original token
+ *     names are kept and simply repointed: `--dtl-red` is now the calm
+ *     accent blue, so every gradient, bar and hover that referenced it
+ *     follows without a second ruleset). Red survives only where it means
+ *     danger, in a muted brick tone, and amber where it means "heads up".
+ *   - Shape: no skew, no stencil type, no hard offset shadows, no
+ *     halftone grain, no hazard stripes. System sans throughout, 15px
+ *     body type with room to breathe, rounded corners, pill buttons, and
+ *     one soft shadow (the window gives the card 14px of stage on every
+ *     side for it; see SHADOW_PAD in app.js).
+ *   - Attention: exactly one accent-coloured thing at a time — the "now"
+ *     strip (app.js) naming the first in-progress task. Everything else
+ *     is ink on paper. The archive starts folded away, in-progress rows
+ *     use a flat tint instead of stripes, and celebrations are small.
+ *   - Targets: 26px checkboxes, 30px header buttons, 44px+ primary
+ *     actions, and row actions that are always visible words instead of
+ *     hover-only icons (see the row-actions section below).
+ *
+ * The light ink token intentionally stays #14141a: it is the right text
+ * colour anyway, and the drag ghost copies it verbatim.
+ */
+
+/* ----------------------------------------------------------------- tokens */
+
+.dtl-card {
+  --dtl-red: #2b6cb0;
+  --dtl-red-deep: #1f568f;
+  --dtl-on-red: #ffffff;
+  --dtl-ink: #eaeef2;
+  --dtl-paper: #14171c;
+  --dtl-panel: #1e232b;
+  --dtl-dim: #a9b4c0;
+  --dtl-hard-shadow: rgba(0, 0, 0, 0.35);
+  --dtl-halftone: transparent;
+  --dtl-display: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', system-ui, sans-serif;
+  --dtl-check-size: 26px;
+  --dtl-gutter: 14px;
+  --dtl-row-gap: 10px;
+  --calm-accent: #2b6cb0;
+  --calm-accent-deep: #1f568f;
+  --calm-accent-text: #8fb8ec;
+  --calm-accent-soft: #22344d;
+  --calm-accent-soft-hover: #2a405f;
+  --calm-danger: #e79a86;
+  --calm-danger-soft: #3a2622;
+  --calm-warn-bg: #33291a;
+  --calm-warn-ink: #ecc887;
+  --calm-done-soft: #1e2f28;
+  --calm-line: rgba(234, 238, 242, 0.14);
+  --calm-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), 0 3px 10px rgba(0, 0, 0, 0.25);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.dtl-card[data-theme='light'] {
+  --dtl-ink: #14141a;
+  --dtl-paper: #f6f7f8;
+  --dtl-panel: #ffffff;
+  --dtl-dim: #5b6672;
+  --dtl-hard-shadow: rgba(23, 32, 48, 0.14);
+  --calm-accent-text: #22568d;
+  --calm-accent-soft: #e7eef7;
+  --calm-accent-soft-hover: #d9e6f3;
+  --calm-danger: #a84a38;
+  --calm-danger-soft: #f9ece8;
+  --calm-warn-bg: #fdf3e0;
+  --calm-warn-ink: #7a5410;
+  --calm-done-soft: #e5f1ea;
+  --calm-line: rgba(20, 28, 40, 0.12);
+  --calm-shadow: 0 12px 32px rgba(23, 32, 48, 0.13), 0 3px 10px rgba(23, 32, 48, 0.07);
+}
+
+/* ------------------------------------------------------------------- card
+ * The window is the card plus SHADOW_PAD; the card now sits in the middle
+ * of that stage so its soft shadow has room on every side instead of only
+ * where the old hard offset shadows fell.
+ */
+
+.dtl-card,
+.dtl-card.dtl-collapsed {
+  top: 14px;
+  left: 14px;
+  background: var(--dtl-paper);
+  border: 1px solid var(--calm-line);
+  border-radius: 20px;
+  box-shadow: var(--calm-shadow);
+}
+
+.dtl-card::before { display: none; }
+
+/* ------------------------------------------------------------------ type */
+
+.dtl-headTitle {
+  font-family: var(--dtl-display);
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  transform: none;
+}
+
+.dtl-headMeta {
+  font-size: 12.5px;
+  font-weight: 550;
+  letter-spacing: 0;
+  line-height: 1.4;
+  color: var(--dtl-dim);
+  /* The five header controls outvote the summary line: let it wrap to a
+   * second line instead of trailing off halfway through the counts. */
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.dtl-headCount {
+  min-width: 36px;
+  height: 34px;
+  padding: 0 10px;
+  font-family: var(--dtl-display);
+  font-size: 16px;
+  font-weight: 750;
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border: none;
+  border-radius: 999px;
+  transform: none;
+}
+
+.dtl-headLevel {
+  padding: 3px 10px;
+  font-family: var(--dtl-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--calm-accent) 35%, transparent);
+  border-radius: 999px;
+  transform: none;
+}
+
+.dtl-blockTitle {
+  font-family: var(--dtl-display);
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--dtl-ink);
+  transform: none;
+}
+
+.dtl-blockMark { display: none; }
+
+.dtl-count {
+  font-family: var(--dtl-display);
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: 0;
+  color: var(--calm-accent-text);
+}
+
+.dtl-rule {
+  height: 1px;
+  background: var(--calm-line);
+  opacity: 1;
+}
+
+.dtl-title {
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.dtl-sub {
+  font-size: 12.5px;
+  letter-spacing: 0;
+  line-height: 1.45;
+}
+
+.dtl-warn,
+.dtl-loading,
+.dtl-loadError { font-size: 12.5px; }
+
+/* ----------------------------------------------------------------- header
+ * No more inverted ink plate: the header is paper like the body, separated
+ * by one hairline. The slanted red tab behind the mark goes with it.
+ */
+
+.dtl-head {
+  min-height: 60px;
+  gap: 6px;
+  padding-right: 6px;
+  color: var(--dtl-ink);
+  background: var(--dtl-paper);
+  border-bottom: 1px solid var(--calm-line);
+  cursor: grab;
+}
+
+.dtl-card:not(.dtl-collapsed) .dtl-head { border-bottom: 1px solid var(--calm-line); }
+
+.dtl-head::before { display: none; }
+
+.dtl-headIcon {
+  width: 26px;
+  height: 26px;
+  color: var(--calm-accent-text);
+}
+
+.dtl-headActions .dtl-iconButton {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+}
+
+.dtl-iconButton { color: var(--dtl-dim); }
+
+.dtl-iconButton:hover {
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+  border-color: transparent;
+  transform: none;
+}
+
+.dtl-iconButton.dtl-iconOn {
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border-color: transparent;
+}
+
+.dtl-iconButton.dtl-iconOn:hover { background: var(--calm-accent-deep); }
+
+.dtl-grip {
+  width: 12px;
+  color: var(--dtl-dim);
+  opacity: 0.5;
+}
+
+.dtl-grip:hover { color: var(--calm-accent-text); opacity: 0.9; }
+
+/* ------------------------------------------------------------- xp strip */
+
+.dtl-xp {
+  min-height: 34px;
+  padding: 6px 12px;
+  background: var(--dtl-panel);
+  border-bottom: 1px solid var(--calm-line);
+}
+
+.dtl-xpPlate {
+  padding: 3px 10px;
+  font-family: var(--dtl-display);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+  border-radius: 999px;
+  box-shadow: none;
+  transform: none;
+}
+
+.dtl-xpRank {
+  font-family: var(--dtl-display);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--dtl-dim);
+}
+
+.dtl-xpTrack {
+  height: 8px;
+  background: color-mix(in srgb, var(--dtl-ink) 12%, transparent);
+  border: none;
+  border-radius: 999px;
+}
+
+/* A vertical sheen instead of hazard stripes; still a gradient, so the
+ * fill keeps an image a test (and an eye) can measure. */
+.dtl-xpFill {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--calm-accent) 80%, #ffffff), var(--calm-accent));
+  border-radius: 999px;
+}
+
+.dtl-xpValue {
+  font-family: var(--dtl-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--dtl-dim);
+}
+
+.dtl-xpGain {
+  padding: 2px 9px;
+  font-family: var(--dtl-display);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0;
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border-radius: 999px;
+  box-shadow: none;
+  transform: none;
+  animation-name: dtl-gain-calm;
+}
+
+@keyframes dtl-gain-calm {
+  0% { opacity: 0; transform: translateY(4px); }
+  18% { opacity: 1; transform: none; }
+  70% { opacity: 1; transform: translateY(-6px); }
+  100% { opacity: 0; transform: translateY(-10px); }
+}
+
+/* Level up: a small card under the header instead of a cover over the
+ * list. It still stamps and retracts on its own; it just stops hiding
+ * the list it is celebrating for two seconds. */
+.dtl-levelUp {
+  inset: auto;
+  top: 108px;
+  right: 12px;
+  left: 12px;
+  flex-direction: row;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--dtl-panel);
+  border: 1px solid var(--calm-line);
+  border-radius: 16px;
+  box-shadow: var(--calm-shadow);
+}
+
+.dtl-levelUpBurst { display: none; }
+
+.dtl-levelUpText {
+  font-family: var(--dtl-display);
+  font-size: 20px;
+  font-weight: 800;
+  font-style: normal;
+  letter-spacing: 0;
+  color: var(--dtl-ink);
+  text-shadow: none;
+  transform: none;
+}
+
+.dtl-levelUpMeta {
+  padding: 3px 10px;
+  font-family: var(--dtl-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+  border-radius: 999px;
+  transform: none;
+}
+
+/* --------------------------------------------------------------- composer */
+
+.dtl-form { padding: 12px 12px 8px; }
+
+.dtl-input {
+  padding: 11px 14px;
+  font-size: 15px;
+  background: var(--dtl-panel);
+  border: 1.5px solid var(--calm-line);
+  border-radius: 12px;
+}
+
+.dtl-input:focus {
+  border-color: var(--calm-accent);
+  background: var(--dtl-panel);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--calm-accent) 20%, transparent);
+}
+
+.dtl-inputSmall {
+  padding: 8px 12px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+
+.dtl-primary {
+  height: 44px;
+  padding: 0 20px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border: none;
+  border-radius: 999px;
+  box-shadow: none;
+  transform: none;
+}
+
+.dtl-primary > span { transform: none; }
+
+.dtl-primary:hover:not(:disabled) {
+  background: var(--calm-accent-deep);
+  box-shadow: none;
+  transform: none;
+}
+
+.dtl-primary:active:not(:disabled) {
+  box-shadow: none;
+  transform: none;
+}
+
+.dtl-primary:disabled {
+  color: var(--dtl-dim);
+  background: color-mix(in srgb, var(--dtl-ink) 7%, var(--dtl-panel));
+  border: none;
+  box-shadow: none;
+}
+
+.dtl-smallButton {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border: none;
+  border-radius: 999px;
+  transform: none;
+}
+
+.dtl-smallButton > span { transform: none; }
+.dtl-smallButton:hover:not(:disabled) { background: var(--calm-accent-deep); }
+
+.dtl-ghostButton {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+}
+
+.dtl-ghostButton:hover {
+  color: var(--calm-accent-text);
+  border-color: transparent;
+  background: var(--calm-accent-soft);
+}
+
+/* ---------------------------------------------------------------- the now
+ * One calm plate, sitting outside the scroll area like the experience
+ * strip, naming the first task marked in progress. The title gets the
+ * full width — long titles are the norm here — and the two buttons split
+ * the row below it: finishing the focused task is the widest target in
+ * the panel, breaking it into a smaller step is the second.
+ */
+
+.dtl-now {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 12px 0;
+  padding: 13px 14px 14px;
+  color: var(--dtl-ink);
+  background: var(--calm-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--calm-accent) 32%, transparent);
+  border-radius: 18px;
+  box-shadow: none;
+}
+
+.dtl-nowText {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dtl-nowLabel {
+  font-family: var(--dtl-display);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--calm-accent-text);
+}
+
+.dtl-nowTitle {
+  font-size: 17px;
+  font-weight: 750;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.dtl-nowMore {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--dtl-dim);
+}
+
+.dtl-nowComplete {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 0 18px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: 0;
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border: none;
+  border-radius: 999px;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.dtl-nowComplete:hover { background: var(--calm-accent-deep); }
+.dtl-nowComplete:active { background: var(--calm-accent-deep); }
+
+.dtl-nowCheck { font-size: 16px; }
+
+.dtl-nowSplit {
+  flex: 0 0 auto;
+  min-height: 48px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--calm-accent-text);
+  background: transparent;
+  border: 1.5px solid color-mix(in srgb, var(--calm-accent) 45%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.dtl-nowSplit:hover { background: var(--dtl-panel); }
+
+/* Nothing in progress: the strip shrinks to one quiet line about today, or
+ * (in app.js) does not render at all. Encouragement, not another plate. */
+.dtl-nowCalm {
+  padding: 10px 14px;
+  color: var(--dtl-ink);
+  background: var(--calm-done-soft);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+.dtl-nowCalmText {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+/* ------------------------------------------------------------- row actions
+ * The action bar lives under the title, always visible, each button
+ * carrying its word. Order is unchanged — doing first, delete last — so
+ * nothing that addressed the buttons by position moves.
+ */
+
+.dtl-actions {
+  position: static;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: none;
+}
+
+.dtl-action {
+  width: auto;
+  min-width: 32px;
+  height: 30px;
+  padding: 0 9px;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--dtl-dim);
+  background: transparent;
+  border: 1px solid var(--calm-line);
+  border-radius: 999px;
+}
+
+.dtl-action:hover {
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+  border-color: transparent;
+  transform: none;
+}
+
+.dtl-actionLabel { white-space: nowrap; }
+
+/* The doing toggle is the row's verb; it wears the accent. */
+.dtl-actionDoing {
+  color: var(--calm-accent-text);
+  font-weight: 700;
+}
+
+.dtl-actionDoingOn {
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border-color: transparent;
+}
+
+.dtl-actionDoingOn:hover {
+  color: var(--dtl-on-red);
+  background: var(--calm-accent-deep);
+}
+
+/* A task with subtasks mirrors them: its mark is a readout, not a switch,
+ * and stays glyph-only in a quiet dashed plate. */
+.dtl-actionDoingDerived {
+  padding: 0;
+  border-style: dashed;
+  color: var(--dtl-dim);
+}
+
+.dtl-actionDoingDerivedOn {
+  color: var(--calm-accent-text);
+  border-color: color-mix(in srgb, var(--calm-accent) 55%, transparent);
+  background: transparent;
+}
+
+.dtl-actionDoingDerivedOn:hover,
+.dtl-actionDoingDerived:hover {
+  color: var(--calm-accent-text);
+  background: transparent;
+  border-color: color-mix(in srgb, var(--calm-accent) 55%, transparent);
+  transform: none;
+}
+
+/* Danger keeps a muted brick red, and only on the word itself first. */
+.dtl-actionDanger { color: var(--calm-danger); }
+
+.dtl-actionDanger:hover {
+  color: var(--calm-danger);
+  background: var(--calm-danger-soft);
+  border-color: transparent;
+}
+
+.dtl-bodyCol { gap: 3px; }
+
+/* ------------------------------------------------------------------- rows */
+
+.dtl-row {
+  padding: 8px;
+  border-radius: 12px;
+}
+
+.dtl-row:hover { background: color-mix(in srgb, var(--dtl-ink) 5%, transparent); }
+
+.dtl-row::before {
+  top: 8px;
+  bottom: 8px;
+  width: 0;
+  border-radius: 2px;
+  background: var(--calm-accent);
+  opacity: 0;
+  transform: none;
+  transition: opacity 0.12s ease;
+}
+
+.dtl-row:hover::before { opacity: 0.55; transform: none; }
+
+.dtl-check {
+  border: 1.5px solid color-mix(in srgb, var(--dtl-ink) 32%, transparent);
+  border-radius: 9px;
+  background: var(--dtl-panel);
+  transform: none;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.dtl-check:hover {
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+  border-color: var(--calm-accent);
+}
+
+.dtl-checkGlyph { transform: none; }
+
+.dtl-checkOn {
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border-color: transparent;
+  box-shadow: none;
+  animation-name: dtl-check-pop-calm;
+}
+
+.dtl-checkOn:hover {
+  color: var(--dtl-on-red);
+  background: var(--calm-accent-deep);
+  border-color: transparent;
+}
+
+@keyframes dtl-check-pop-calm {
+  0% { transform: scale(0.78); }
+  60% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+.dtl-disclosure:hover {
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+  border-radius: 8px;
+}
+
+/* An in-progress row: flat accent tint, permanent bookmark bar, bold title.
+ * The tag itself is a small pill now, not a stamped plate. */
+.dtl-itemDoing > .dtl-row {
+  background: var(--calm-accent-soft);
+}
+
+.dtl-itemDoing > .dtl-row:hover {
+  background: var(--calm-accent-soft-hover);
+}
+
+.dtl-itemDoing > .dtl-row::before {
+  top: 8px;
+  bottom: 8px;
+  width: 4px;
+  opacity: 1;
+  transform: none;
+}
+
+.dtl-title { font-weight: 550; }
+
+.dtl-itemDoing .dtl-title { font-weight: 700; }
+
+.dtl-doingTag {
+  padding: 2px 8px;
+  font-family: var(--dtl-display);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border-radius: 999px;
+  transform: none;
+}
+
+.dtl-doingTag > span { transform: none; }
+
+/* Nesting steps in by the disclosure gutter plus this indent per level;
+ * both were sized for icon-only buttons. Tightened so a twice-nested row
+ * still fits its action row on one line. */
+.dtl-children {
+  margin-left: 6px;
+  padding-left: 7px;
+  border-left-color: var(--calm-line);
+}
+
+/* While folded, work in flight is a steady dot, not a blink. */
+.dtl-doingDot {
+  border-radius: 999px;
+  border: none;
+  background: var(--calm-accent);
+  animation: none;
+}
+
+/* ------------------------------------------------------------- the archive
+ * Folded by default (app.js): the heading and its count stay, the rows wait
+ * behind the toggle. They remain in the document — and in the DOM — so
+ * restoring one is still a checkbox away once the section is opened.
+ */
+
+.dtl-clear {
+  padding: 7px 10px;
+  font-size: 11.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: 999px;
+}
+
+.dtl-clear:hover {
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+}
+
+.dtl-doneToggle {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 5px 11px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--dtl-dim);
+  background: transparent;
+  border: 1px solid var(--calm-line);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.dtl-doneToggle:hover {
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+  border-color: transparent;
+}
+
+.dtl-doneCollapsed .dtl-doneList,
+.dtl-doneCollapsed .dtl-empty { display: none; }
+
+.dtl-doneRow { opacity: 0.72; }
+.dtl-doneRow .dtl-title { font-size: 14.5px; }
+
+.dtl-doneTitle {
+  text-decoration-color: color-mix(in srgb, var(--dtl-dim) 60%, transparent);
+}
+
+/* ------------------------------------------------------------------ misc */
+
+/* A row that just appeared answers with one quiet wash so the eyes land
+ * where the change happened. */
+@keyframes dtl-flash {
+  0%,
+  100% { background: transparent; }
+  18%,
+  68% { background: var(--calm-accent-soft); }
+}
+
+.dtl-flash > .dtl-row { animation: dtl-flash 1.4s ease-out; }
+
+.dtl-empty {
+  padding: 16px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--dtl-dim);
+  background: var(--dtl-panel);
+  border: 1px solid var(--calm-line);
+  border-radius: 14px;
+}
+
+.dtl-emptyQuiet {
+  padding: 10px 4px;
+  background: none;
+  border: none;
+}
+
+.dtl-undo {
+  padding: 9px 10px 9px 16px;
+  font-size: 13.5px;
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border: none;
+  border-radius: 16px;
+  box-shadow: var(--calm-shadow);
+  transform: none;
+}
+
+.dtl-undoText { transform: none; }
+
+.dtl-undoButton {
+  min-height: 36px;
+  padding: 4px 16px;
+  font-size: 12.5px;
+  font-weight: 750;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dtl-on-red);
+  background: color-mix(in srgb, var(--dtl-on-red) 18%, transparent);
+  border-radius: 999px;
+  transform: none;
+}
+
+.dtl-undoButton:hover {
+  color: var(--dtl-on-red);
+  background: color-mix(in srgb, var(--dtl-on-red) 30%, transparent);
+}
+
+/* Save failure is a heads-up, not an alarm: soft amber, no stripes. */
+.dtl-warn {
+  padding: 9px 12px;
+  font-weight: 600;
+  color: var(--calm-warn-ink);
+  background: var(--calm-warn-bg);
+  border: 1px solid color-mix(in srgb, var(--calm-warn-ink) 28%, transparent);
+  border-radius: 12px;
+}
+
+.dtl-link {
+  color: var(--calm-accent-text);
+  text-transform: none;
+  letter-spacing: 0.02em;
+  text-decoration-color: color-mix(in srgb, var(--calm-accent) 55%, transparent);
+}
+
+.dtl-loading {
+  margin: 12px;
+  padding: 22px 12px;
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+  border-radius: 14px;
+  animation: none;
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+.dtl-loadError { text-transform: none; letter-spacing: 0.02em; }
+
+/* Focus must be findable: a soft ring, not a print-shop outline. */
+.dtl-card :focus-visible {
+  outline: 3px solid var(--calm-accent);
+  outline-offset: 2px;
+}
+
+.dtl-scroll::-webkit-scrollbar { width: 10px; }
+.dtl-scroll::-webkit-scrollbar-track { background: transparent; }
+.dtl-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--dtl-ink) 22%, transparent);
+  border: none;
+  border-radius: 999px;
+}
+.dtl-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--dtl-ink) 38%, transparent);
+}
+
+/* ------------------------------------------------------- drag-nest plates */
+
+/* The ghost's fallback tokens (before app.js copies the live ones onto
+ * it) pointed at the old phantom red; repoint them the same way. */
+.dtl-ghost {
+  --dtl-red: #2b6cb0;
+  --dtl-red-deep: #1f568f;
+  --dtl-hard-shadow: rgba(23, 32, 48, 0.16);
+  --dtl-display: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', system-ui, sans-serif;
+}
+
+.dtl-itemDrop > .dtl-row {
+  background: var(--calm-accent-soft);
+  outline: 2px dashed var(--calm-accent);
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+
+.dtl-itemDrop > .dtl-row .dtl-title {
+  color: var(--calm-accent-text);
+  text-decoration-color: var(--calm-accent);
+}
+
+.dtl-itemDropInvalid > .dtl-row {
+  background: color-mix(in srgb, var(--dtl-dim) 12%, transparent);
+  outline: 2px dashed color-mix(in srgb, var(--dtl-dim) 55%, transparent);
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+
+.dtl-ghostPlate {
+  padding: 9px 14px;
+  color: var(--dtl-ink);
+  background: var(--dtl-panel);
+  border: 1px solid var(--calm-line);
+  border-radius: 14px;
+  box-shadow: var(--calm-shadow);
+  transform: none;
+  animation: none;
+}
+
+.dtl-ghostPlate::before {
+  width: 4px;
+  border-radius: 2px;
+  background: var(--calm-accent);
+}
+
+.dtl-ghostTitle {
+  font-family: var(--dtl-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.dtl-ghostHint { font-size: 11.5px; }
+
+.dtl-ghost[data-state='valid'] .dtl-ghostPlate {
+  border-color: var(--calm-accent);
+}
+
+.dtl-ghost[data-state='valid'] .dtl-ghostHint { color: var(--calm-accent-text); }
+
+.dtl-ghost[data-state='blocked'] .dtl-ghostHint { color: var(--calm-danger); }
+
+.dtl-dropHint {
+  padding: 3px 10px;
+  font-family: var(--dtl-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--dtl-dim);
+  background: var(--dtl-panel);
+  border: 1px dashed var(--calm-line);
+  border-radius: 999px;
+}
+
+.dtl-blockHeadDrop .dtl-dropHint {
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border-color: transparent;
+}
+
+/* ------------------------------------------------------------- statistics
+ * Same chart, same numbers, calm clothes: straight bars on a soft plot,
+ * the in-progress bucket faded instead of hatched.
+ */
+
+.dtl-statsTabs {
+  background: var(--dtl-panel);
+  border: 1px solid var(--calm-line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.dtl-statsTab {
+  min-height: 38px;
+  padding: 8px 2px;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  border-left-color: var(--calm-line);
+}
+
+.dtl-statsTab:hover {
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+}
+
+.dtl-statsTabOn,
+.dtl-statsTabOn:hover {
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  box-shadow: none;
+}
+
+.dtl-statsBack {
+  min-height: 32px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: 999px;
+}
+
+.dtl-statsBack:hover {
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+}
+
+.dtl-statsPlot {
+  border: 1px solid var(--calm-line);
+  border-radius: 14px;
+  background: var(--dtl-panel);
+}
+
+/* Straight columns with soft tops. The gradient (deep accent to accent)
+ * is kept — the tallest column still fills the plot by the same measure. */
+.dtl-statsBar {
+  border: none;
+  border-radius: 6px 6px 2px 2px;
+  transform: none;
+}
+
+/* Today wears a lighter shade of the same blue, not the old pink-red
+ * the stats sheet hard-coded for its current column. */
+.dtl-statsCol[data-current='true'] .dtl-statsBar {
+  background: linear-gradient(to top, var(--calm-accent), color-mix(in srgb, var(--calm-accent) 55%, #ffffff));
+}
+
+/* The bucket being lived in is only half counted: fade it, don't hatch it. */
+.dtl-statsCol[data-partial='true'] .dtl-statsBar {
+  background-color: var(--calm-accent);
+  background-image: none;
+  opacity: 0.45;
+}
+
+.dtl-statsColEmpty .dtl-statsBar {
+  background: color-mix(in srgb, var(--dtl-ink) 18%, transparent);
+}
+
+.dtl-statsMetric { border-left-color: var(--calm-accent); }
+
+.dtl-statsMetricLabel {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: none;
+  color: var(--dtl-dim);
+}
+
+.dtl-statsMetricValue {
+  font-family: var(--dtl-display);
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: 0;
+  color: var(--dtl-ink);
+}
+
+.dtl-statsNote {
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--dtl-dim);
+}
+
+.dtl-statsEmpty {
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dtl-ink);
+  background: var(--calm-accent-soft);
+  border: none;
+  border-radius: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dtl-flash > .dtl-row { animation: none; }
+  .dtl-checkOn { animation: none; }
+  .dtl-xpGain { animation: none; opacity: 1; transform: none; }
+  .dtl-nowComplete { transition: none; }
+}

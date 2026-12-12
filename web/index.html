@@ -5,7 +5,8 @@
     <meta name="color-scheme" content="dark light" />
     <title>Todo List</title>
     <!-- style.css is the plugin stylesheet, copied verbatim from
-         todo-list/client.js so the panel keeps its exact Persona 5 look. -->
+         todo-list/client.js; adhd.css (loaded last) replaces its Persona 5
+         look with the calm design. -->
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="shell.css" />
     <!-- DOING-state styling, kept apart so style.css stays the plugin's own. -->
@@ -16,6 +17,10 @@
     <link rel="stylesheet" href="xp.css" />
     <!-- Completion statistics: the per-day chart behind the header toggle. -->
     <link rel="stylesheet" href="stats.css" />
+    <!-- ADHD-friendly layer: calmer paint, bigger targets, one thing at a
+         time. Loaded last so it overrides the layers above without forking
+         them. -->
+    <link rel="stylesheet" href="adhd.css" />
   </head>
   <body>
     <div id="root"></div>

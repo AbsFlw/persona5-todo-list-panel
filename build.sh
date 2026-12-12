@@ -15,7 +15,7 @@ cd "$(dirname "$0")"
 APP_NAME="Todo List"
 EXECUTABLE="TodoList"
 BUNDLE_ID="local.todolist.panel"
-VERSION="1.5.0"
+VERSION="1.7.0"
 DEPLOYMENT_TARGET="12.0"
 
 BUILD_DIR="build"
@@ -86,7 +86,7 @@ if [ -f "${BUILD_DIR}/AppIcon.icns" ]; then
   cp "${BUILD_DIR}/AppIcon.icns" "${CONTENTS}/Resources/AppIcon.icns"
 fi
 cp web/index.html web/app.js web/style.css web/shell.css web/doing.css web/nesting.css web/xp.css \
-   web/stats.css \
+   web/stats.css web/adhd.css \
    web/react.production.min.js web/react-dom.production.min.js \
    "${CONTENTS}/Resources/web/"
 

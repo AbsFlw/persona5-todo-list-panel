@@ -16,7 +16,7 @@ import WebKit
 // MARK: - Constants
 
 /// Pixels the page reserves around the card for its hard offset shadows.
-let shadowPad: CGFloat = 14
+let shadowPad: CGFloat = 28
 /// Fallback panel size until the page reports its measured card size.
 let defaultPanelSize = NSSize(width: 384 + shadowPad, height: 620)
 /// Carbon signature identifying this app's global hot key ('TDLS').
@@ -329,7 +329,7 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
                 x: store.double(forKey: Prefs.frameX),
                 y: store.double(forKey: Prefs.frameY),
                 width: max(140, store.double(forKey: Prefs.frameW)),
-                // The folded badge is 60pt of card + 14pt of shadow padding, so a
+                // The folded badge is ~60pt of card + shadow padding, so a
                 // larger floor would grow the window on every launch and, because
                 // growth keeps the top edge, walk the panel up the screen 6pt at a
                 // time. Keep the floor at or below the folded height.

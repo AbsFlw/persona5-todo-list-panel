@@ -21,20 +21,24 @@
   var ReactDOM = window.ReactDOM
   var h = React.createElement
 
-  /** Room the card's two hard offset shadows need inside the window. */
-  var SHADOW_PAD = 14
+  /**
+   * Room the card's soft shadow needs inside the window. The card sits
+   * centred in the stage (14px on every side, see adhd.css), so the pad
+   * is the shadow's allowance on all sides, not just right and bottom.
+   */
+  var SHADOW_PAD = 28
   /** Debounce before a document change is written. */
   var SAVE_DELAY = 300
 
   var EN = {
     title: 'Todo List',
     summary: '{pending} open · {done} completed',
-    addPlaceholder: 'Add a task, then press Enter',
+    addPlaceholder: 'Write the next thing, press Enter',
     add: 'Add',
     todoHeading: 'To do',
     completedHeading: 'Completed',
-    emptyTodo: 'No open tasks. Add one above to get started.',
-    emptyCompleted: 'Completed tasks and subtasks move here.',
+    emptyTodo: 'Nothing here yet. Write just one thing above — the most important one — and press Enter.',
+    emptyCompleted: 'Finished tasks land here, out of the way.',
     clearCompleted: 'Clear completed',
     complete: 'Mark as completed',
     restore: 'Move back to to-do',
@@ -44,7 +48,7 @@
     cancel: 'Cancel',
     renameHint: 'Double-click to rename',
     rename: 'Rename',
-    childCount: '{n} subtasks',
+    childCount: '{n} subtasks left',
     deleted: 'Deleted “{title}”',
     undo: 'Undo',
     saveError: 'Changes could not be saved',
@@ -62,7 +66,7 @@
     moved: 'Moved “{title}” under “{target}”',
     movedRoot: 'Moved “{title}” to the top level',
     resetPosition: 'Recenter on screen',
-    childOne: '1 subtask',
+    childOne: '1 subtask left',
     collapseSubtasks: 'Collapse subtasks',
     expandSubtasks: 'Expand subtasks',
     collapsedSubtasks: 'Collapsed',
@@ -73,6 +77,17 @@
     clearDoing: 'Clear in-progress mark',
     doingDerived: 'Decided by its subtasks: on while a subtask is in progress',
     summaryDoing: '{pending} open · {doing} doing · {done} completed',
+    nowLabel: 'Do this one now',
+    nowMore: '{n} more in progress',
+    nowComplete: 'Done with this',
+    nowSplit: 'Break it down',
+    startDoing: 'Start',
+    doingNow: 'Doing',
+    addSubtaskShort: '+ Subtask',
+    showCompleted: 'Show completed',
+    hideCompleted: 'Hide completed',
+    todayDoneCalm: 'Nice — {n} done today. Pick the next one.',
+    completedToast: 'Done “{title}”',
     xpLevel: 'Lv.{level}',
     xpAria: 'Level {level}, {into} of {need} experience',
     xpTitle: '{xp} experience in total',
@@ -119,15 +134,17 @@
     monthYear: '{month} {year}',
   }
 
+  // The zh summary binds number + measure word with no-break spaces so the
+  // header's second line never splits 项已完成 across the wrap.
   var ZH = {
     title: '待办清单',
-    summary: '{pending} 项待办 · {done} 项已完成',
-    addPlaceholder: '添加一项待办，按 Enter 保存',
+    summary: '{pending}\u00a0项\u00a0待\u00a0办 · {done}\u00a0项\u00a0已\u00a0完\u00a0成',
+    addPlaceholder: '写下下一件要做的事，按回车',
     add: '添加',
     todoHeading: '待办',
     completedHeading: '已完成',
-    emptyTodo: '暂无待办，在上方添加一项吧。',
-    emptyCompleted: '完成的任务或子任务会移动到此处。',
+    emptyTodo: '还没有待办。先只写一件最重要的，写在上方输入框里，按回车保存。',
+    emptyCompleted: '做完的事都收在这里，不挡视线。',
     clearCompleted: '清除已完成',
     complete: '标记为完成',
     restore: '移回待办',
@@ -137,7 +154,7 @@
     cancel: '取消',
     renameHint: '双击可重命名',
     rename: '重命名',
-    childCount: '{n} 个子任务',
+    childCount: '还剩 {n} 个子任务',
     deleted: '已删除「{title}」',
     undo: '撤销',
     saveError: '修改未能保存',
@@ -155,7 +172,7 @@
     moved: '已将「{title}」移到「{target}」下',
     movedRoot: '已将「{title}」移回顶层',
     resetPosition: '回到屏幕中央',
-    childOne: '1 个子任务',
+    childOne: '还剩 1 个子任务',
     collapseSubtasks: '收起子任务',
     expandSubtasks: '展开子任务',
     collapsedSubtasks: '已收起',
@@ -165,7 +182,18 @@
     markDoing: '标记为进行中',
     clearDoing: '取消进行中',
     doingDerived: '由子任务决定：任一子任务进行中时自动标记',
-    summaryDoing: '{pending} 项待办 · {doing} 项进行中 · {done} 项已完成',
+    summaryDoing: '{pending}\u00a0项\u00a0待\u00a0办 · {doing} 项进行中 · {done}\u00a0项\u00a0已\u00a0完\u00a0成',
+    nowLabel: '现在只做这一件',
+    nowMore: '还有 {n} 件正在进行中',
+    nowComplete: '完成这件',
+    nowSplit: '拆小这件',
+    startDoing: '开始做',
+    doingNow: '正在做',
+    addSubtaskShort: '+ 子任务',
+    showCompleted: '展开已完成',
+    hideCompleted: '收起已完成',
+    todayDoneCalm: '今天已完成 {n} 件，做得好。挑下一件开始。',
+    completedToast: '已完成「{title}」',
     xpLevel: 'Lv.{level}',
     xpAria: '等级 {level}，经验 {into} / {need}',
     xpTitle: '累计经验 {xp}',
@@ -493,6 +521,32 @@
       }
     }
     return total
+  }
+
+  /**
+   * The first task actually in hand, with its ancestor trail.
+   *
+   * Only leaf marks count — a parent's mark is derived from its children, so
+   * naming the first marked leaf is naming the one piece of work the user
+   * said they are doing, wherever in the tree it sits. The "now" strip shows
+   * it because a marked row buried three levels down is easy to lose track
+   * of, and then the whole point of marking it is lost.
+   * @param {any[]} nodes
+   * @param {object[]} [trail]
+   * @returns {{ node: object, trail: object[] } | null}
+   */
+  function findFirstDoing(nodes, trail) {
+    var path = trail === undefined ? [] : trail
+    for (var i = 0; i < nodes.length; i += 1) {
+      var node = nodes[i]
+      if (node.children.length === 0) {
+        if (node.doing === true) return { node: node, trail: path }
+      } else {
+        var found = findFirstDoing(node.children, path.concat(node))
+        if (found !== null) return found
+      }
+    }
+    return null
   }
 
   /**
@@ -1335,49 +1389,7 @@
     )
   }
 
-  /** @param {{size?: number}} props @returns {import('react').ReactElement} */
-  function PlusGlyph(props) {
-    var size = props.size === undefined ? 14 : props.size
-    return h(
-      'svg',
-      {
-        width: size,
-        height: size,
-        viewBox: '0 0 14 14',
-        fill: 'none',
-        stroke: 'currentColor',
-        strokeWidth: 1.6,
-        strokeLinecap: 'round',
-        'aria-hidden': true,
-        focusable: false,
-        style: { display: 'block' },
-      },
-      h('path', { d: 'M7 2.5v9' }),
-      h('path', { d: 'M2.5 7h9' }),
-    )
-  }
 
-  /** @param {{size?: number}} props @returns {import('react').ReactElement} */
-  function CloseGlyph(props) {
-    var size = props.size === undefined ? 12 : props.size
-    return h(
-      'svg',
-      {
-        width: size,
-        height: size,
-        viewBox: '0 0 12 12',
-        fill: 'none',
-        stroke: 'currentColor',
-        strokeWidth: 1.6,
-        strokeLinecap: 'round',
-        'aria-hidden': true,
-        focusable: false,
-        style: { display: 'block' },
-      },
-      h('path', { d: 'm3 3 6 6' }),
-      h('path', { d: 'm9 3-6 6' }),
-    )
-  }
 
   /** @param {{size?: number}} props @returns {import('react').ReactElement} */
   function ChevronGlyph(props) {
@@ -1427,28 +1439,6 @@
     )
   }
 
-  /** @param {{size?: number}} props @returns {import('react').ReactElement} */
-  function PencilGlyph(props) {
-    var size = props.size === undefined ? 13 : props.size
-    return h(
-      'svg',
-      {
-        width: size,
-        height: size,
-        viewBox: '0 0 16 16',
-        fill: 'none',
-        stroke: 'currentColor',
-        strokeWidth: 1.5,
-        strokeLinecap: 'round',
-        strokeLinejoin: 'round',
-        'aria-hidden': true,
-        focusable: false,
-        style: { display: 'block' },
-      },
-      h('path', { d: 'M11.2 2.3 13.7 4.8 5.6 12.9H3.1v-2.5z' }),
-      h('path', { d: 'm9.8 3.7 2.5 2.5' }),
-    )
-  }
 
   /** @param {{size?: number}} props @returns {import('react').ReactElement} */
   function ResetGlyph(props) {
@@ -1654,6 +1644,19 @@
               // never moves stays a plain click, so double-click renaming and
               // the action buttons keep working.
               onPointerDown: function (event) { shared.onTaskDragStart(event, node) },
+              // Double-click anywhere on the row (not just the title text)
+              // renames: the row grew an action line under the title, and a
+              // second click landing in the gaps between title, meta and
+              // buttons should still mean "rename this", not nothing. The
+              // title span keeps its own handler; this one is the safety net
+              // for presses the editor's own blur would otherwise cancel.
+              onDoubleClick: function (event) {
+                if (shared.editingId === node.id) return
+                var hit = event.target
+                if (hit !== null && typeof hit === 'object' && typeof hit.closest === 'function'
+                    && hit.closest('button, input, textarea, select, a, [contenteditable="true"]') !== null) return
+                shared.onStartEdit(node.id)
+              },
             },
             reserve
               ? hasChildren
@@ -1684,7 +1687,7 @@
                 title: t('complete'),
                 onClick: function () { shared.onComplete(node.id) },
               },
-              h('span', { className: 'dtl-checkGlyph' }, h(CheckGlyph, { size: 11 })),
+              h('span', { className: 'dtl-checkGlyph' }, h(CheckGlyph, { size: 14 })),
             ),
             h(
               'div',
@@ -1716,8 +1719,10 @@
                     childMeta !== null ? h('span', null, childMeta) : null,
                   )
                 : null,
-            ),
-            h(
+              // Always visible, with words on them: an icon-only bar that
+              // appears on hover asks to be decoded and remembered, which is
+              // exactly the working memory a task list should not spend.
+              h(
               'div',
               { className: 'dtl-actions' },
               // A task with subtasks mirrors them, so its mark is a readout, not
@@ -1757,6 +1762,7 @@
                       onClick: function () { shared.onToggleDoing(node.id) },
                     },
                     h(DoingGlyph, { size: 13 }),
+                    h('span', { className: 'dtl-actionLabel' }, doing ? t('doingNow') : t('startDoing')),
                   ),
               h(
                 'button',
@@ -1767,7 +1773,7 @@
                   'aria-label': t('rename'),
                   onClick: function () { shared.onStartEdit(node.id) },
                 },
-                h(PencilGlyph, { size: 13 }),
+                h('span', { className: 'dtl-actionLabel' }, t('rename')),
               ),
               h(
                 'button',
@@ -1778,7 +1784,7 @@
                   'aria-label': t('addSubtask'),
                   onClick: function () { shared.onOpenAdd(node.id) },
                 },
-                h(PlusGlyph, { size: 14 }),
+                h('span', { className: 'dtl-actionLabel' }, t('addSubtaskShort')),
               ),
               h(
                 'button',
@@ -1789,7 +1795,8 @@
                   'aria-label': t('delete'),
                   onClick: function () { shared.onDelete(node.id) },
                 },
-                h(CloseGlyph, { size: 12 }),
+                h('span', { className: 'dtl-actionLabel' }, t('delete')),
+              ),
               ),
             ),
           ),
@@ -2081,6 +2088,12 @@
     var statsClockState = React.useState(0)
     var statsClock = statsClockState[0]
     var setStatsClock = statsClockState[1]
+    // The archive starts folded away: finished rows are history, not to-dos,
+    // and a wall of struck-through titles competes with the work still open.
+    // It is view state only — the rows stay in the document either way.
+    var showCompletedState = React.useState(false)
+    var showCompleted = showCompletedState[0]
+    var setShowCompleted = showCompletedState[1]
 
     var dirty = React.useRef(false)
     var latest = React.useRef(data)
@@ -2331,10 +2344,21 @@
       event.preventDefault()
       var title = draft.trim()
       if (title === '') return
+      var node = makeNode(title)
       commit(function (current) {
-        return { ...current, tasks: current.tasks.concat(makeNode(title)) }
+        return { ...current, tasks: current.tasks.concat(node) }
       })
       setDraft('')
+      // A new row lands at the end of the list, which may be below the fold:
+      // "did that save?" should never need hunting. Scroll it into view and
+      // flash it once, then leave it alone.
+      window.setTimeout(function () {
+        var row = document.querySelector('[data-task-id="' + node.id + '"]')
+        if (row === null) return
+        if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' })
+        row.classList.add('dtl-flash')
+        window.setTimeout(function () { row.classList.remove('dtl-flash') }, 1500)
+      }, 0)
     }
 
     /**
@@ -2356,6 +2380,10 @@
         if (after.level > before.level) setLevelUp({ level: after.level, xp: after.xp })
       }
       commit(function (current) { return { ...current, ...completeTask(current, id) } })
+      // Completing is not deleting, but a mis-tap should be just as undoable:
+      // the row leaves the open list at once, and where it went is easy to
+      // forget — the toast says out loud what happened and offers the way back.
+      if (found !== null) setRemoved({ kind: 'restore', id: id, title: found.node.title })
       restoreFocus('card')
     }
 
@@ -2446,6 +2474,9 @@
             tasks: move.fromParentId === null ? tasks : revealAncestors(tasks, move.taskId),
           }
         })
+      } else if (removed.kind === 'restore') {
+        var restoreId = removed.id
+        commit(function (current) { return { ...current, ...restoreTask(current, restoreId) } })
       } else {
         var entry = removed.entry
         commit(function (current) { return { ...current, completed: [entry].concat(current.completed) } })
@@ -2704,7 +2735,14 @@
     /** Arm the gesture on pointerdown; it only becomes a drag after 6px. */
     var startTaskDrag = function (event, node) {
       if (event.pointerType === 'mouse' && event.button !== 0) return
-      if (isInteractive(event.target)) return
+      // Buttons deliberately do not block the gesture: a row should be
+      // pickable by any part of it — its title, its meta line, even its own
+      // action row — while a press that never moves stays a plain click on
+      // whichever button it landed on. Text fields are the exception: a
+      // selection drag inside an editor must keep meaning "select".
+      var target = event.target
+      if (target !== null && typeof target === 'object' && typeof target.closest === 'function'
+          && target.closest('input, textarea, select, a, [contenteditable="true"]') !== null) return
       if (phase !== 'ready' || taskDragRef.current !== null) return
       if (editingId === node.id) return
       var drag = {
@@ -2839,6 +2877,77 @@
       onTaskDragStart: startTaskDrag,
       dragSourceId: dragSource === null ? null : dragSource.id,
       dropTarget: dropTarget,
+    }
+
+    /**
+     * Break the focused task into a first small step, right where it lives:
+     * reveal the row, scroll it into view and open its subtask input (which
+     * focuses itself), so the next physical action is typing the small step.
+     */
+    var splitFocused = function (id) {
+      expandTask(id)
+      setAddingUnder(id)
+      window.setTimeout(function () {
+        var row = document.querySelector('[data-task-id="' + id + '"]')
+        if (row !== null && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'center' })
+      }, 0)
+    }
+
+    // The "now" strip: at most one task gets to be the one thing. It names
+    // the first task marked in progress — path included, so a subtask still
+    // says which piece of work it belongs to — and puts its completion one
+    // tap away instead of a hunt through the list. With nothing in progress
+    // it goes quiet and only reports the day so far, if there is anything
+    // to report; an empty strip would just be more chrome.
+    var focused = findFirstDoing(data.tasks)
+    var todayDone = historyValue(data.history)[dayKeyOf(new Date())] || 0
+    var nowStrip = null
+    if (focused !== null) {
+      var focusPath = focused.trail
+        .map(function (node) { return node.title })
+        .concat(focused.node.title)
+        .join(' › ')
+      nowStrip = h(
+        'div',
+        { key: 'now', className: 'dtl-now' },
+        h(
+          'div',
+          { className: 'dtl-nowText' },
+          h('span', { className: 'dtl-nowLabel' }, t('nowLabel')),
+          h('span', { className: 'dtl-nowTitle' }, focusPath),
+          doingCount > 1
+            ? h('span', { className: 'dtl-nowMore' }, t('nowMore', { n: doingCount - 1 }))
+            : null,
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dtl-nowSplit',
+            title: t('addSubtask'),
+            onClick: function () { splitFocused(focused.node.id) },
+          },
+          t('nowSplit'),
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dtl-nowComplete',
+            title: t('complete'),
+            'aria-label': t('complete') + ': ' + focused.node.title,
+            onClick: function () { complete(focused.node.id) },
+          },
+          h('span', { className: 'dtl-nowCheck', 'aria-hidden': true }, '✓'),
+          t('nowComplete'),
+        ),
+      )
+    } else if (todayDone > 0) {
+      nowStrip = h(
+        'div',
+        { key: 'now', className: 'dtl-now dtl-nowCalm' },
+        h('span', { className: 'dtl-nowCalmText' }, t('todayDoneCalm', { n: todayDone })),
+      )
     }
 
     var summaryText = doingCount > 0
@@ -3092,6 +3201,7 @@
                         h('span', null, t('add')),
                       ),
                     ),
+                    nowStrip,
                     h(
                       'div',
                       { key: 'scroll', className: 'dtl-scroll', ref: scrollRef },
@@ -3132,7 +3242,7 @@
                       ),
                       h(
                         'section',
-                        { className: 'dtl-block' },
+                        { className: showCompleted ? 'dtl-block' : 'dtl-block dtl-doneCollapsed' },
                         h(
                           'div',
                           { className: 'dtl-blockHead' },
@@ -3147,6 +3257,18 @@
                           data.completed.length > 0
                             ? h(
                                 'button',
+                                {
+                                  type: 'button',
+                                  className: 'dtl-doneToggle',
+                                  'aria-expanded': showCompleted,
+                                  onClick: function () { setShowCompleted(!showCompleted) },
+                                },
+                                showCompleted ? t('hideCompleted') : t('showCompleted'),
+                              )
+                            : null,
+                          data.completed.length > 0
+                            ? h(
+                                'button',
                                 { type: 'button', className: 'dtl-clear', onClick: clearCompleted },
                                 t('clearCompleted'),
                               )
@@ -3156,7 +3278,7 @@
                           ? h('p', { className: 'dtl-empty dtl-emptyQuiet' }, t('emptyCompleted'))
                           : h(
                               'ul',
-                              { role: 'list', className: 'dtl-list' },
+                              { role: 'list', className: 'dtl-list dtl-doneList' },
                               data.completed.map(function (entry) {
                                 var meta = []
                                 if (entry.path.length > 0) meta.push(entry.path.join(' / '))
@@ -3181,27 +3303,27 @@
                                         title: t('restore'),
                                         onClick: function () { restore(entry.task.id) },
                                       },
-                                      h('span', { className: 'dtl-checkGlyph' }, h(CheckGlyph, { size: 11 })),
+                                      h('span', { className: 'dtl-checkGlyph' }, h(CheckGlyph, { size: 14 })),
                                     ),
                                     h(
                                       'div',
                                       { className: 'dtl-bodyCol' },
                                       h('span', { className: 'dtl-title dtl-doneTitle' }, entry.task.title),
                                       meta.length > 0 ? h('span', { className: 'dtl-sub' }, meta.join(' · ')) : null,
-                                    ),
-                                    h(
-                                      'div',
-                                      { className: 'dtl-actions' },
                                       h(
-                                        'button',
-                                        {
-                                          type: 'button',
-                                          className: 'dtl-action dtl-actionDanger',
-                                          title: t('delete'),
-                                          'aria-label': t('delete'),
-                                          onClick: function () { removeCompleted(entry.task.id) },
-                                        },
-                                        h(CloseGlyph, { size: 12 }),
+                                        'div',
+                                        { className: 'dtl-actions' },
+                                        h(
+                                          'button',
+                                          {
+                                            type: 'button',
+                                            className: 'dtl-action dtl-actionDanger',
+                                            title: t('delete'),
+                                            'aria-label': t('delete'),
+                                            onClick: function () { removeCompleted(entry.task.id) },
+                                          },
+                                          h('span', { className: 'dtl-actionLabel' }, t('delete')),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -3220,6 +3342,8 @@
                             { className: 'dtl-undoText' },
                             removed.kind === 'bulk'
                               ? t('cleared', { n: removed.count })
+                              : removed.kind === 'restore'
+                                ? t('completedToast', { title: removed.title })
                               : removed.kind === 'move'
                                 ? removed.targetTitle === null
                                   ? t('movedRoot', { title: removed.title })
