@@ -441,7 +441,13 @@ const flow = {
     await page.load(documentWith([node('a', 'Alpha'), node('b', 'Beta')]))
 
     await test('double-click still starts a rename', async () => {
-      const at = await page.rowRect('a')
+      // Aim at the title itself: in the dense layout the row's geometric
+      // centre lands on the action pills' line, where a double-click is a
+      // button press, not a rename. The title is the rename affordance.
+      const at = await page.client.evaluate(`
+        const box = document.querySelector('[data-task-id="a"] .dtl-title').getBoundingClientRect()
+        return { x: box.x + Math.min(30, box.width / 2), y: box.y + box.height / 2 }
+      `)
       await page.client.mouse('mouseMoved', at.x, at.y)
       for (const count of [1, 2]) {
         await page.client.mouse('mousePressed', at.x, at.y, { clickCount: count })
@@ -668,7 +674,7 @@ try {
   await page.client.send('Runtime.enable')
   await page.client.send('Page.enable')
   await page.client.send('Emulation.setDeviceMetricsOverride', {
-    width: 420, height: 760, deviceScaleFactor: 2, mobile: false,
+    width: 600, height: 1040, deviceScaleFactor: 2, mobile: false,
   })
   await page.client.send('Page.navigate', { url: `${ORIGIN}/index.html` })
   await page.waitFor("document.readyState === 'complete'", 'page load')

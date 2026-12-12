@@ -487,6 +487,69 @@ const flow = {
       assert(state !== null, 'unreachable')
     })
 
+    await test('the dense layout shows many rows, and the flat view lists only leaves', async () => {
+      const many = []
+      for (let i = 0; i < 12; i += 1) {
+        many.push(node('d' + i, 'Dense task number ' + i, i === 0
+          ? {
+              collapsed: true,
+              children: [
+                node('d0a', 'First leaf of the first task', { collapsed: true, children: [node('d0a1', 'Deep leaf')] }),
+                node('d0b', 'Second leaf'),
+              ],
+            }
+            : {}))
+      }
+      await page.load(documentWith(many))
+      const visible = await page.client.evaluate(`
+        const scroller = document.querySelector('.dtl-scroll')
+        const s = scroller.getBoundingClientRect()
+        const rows = [...document.querySelectorAll('.dtl-flatList [data-leaf], .dtl-list [data-task-id] > .dtl-row')]
+        const inView = rows.filter((r) => {
+          const b = r.getBoundingClientRect()
+          return b.top < s.bottom && b.bottom > s.top
+        })
+        const first = document.querySelector('[data-task-id="d1"] > .dtl-row')
+        return {
+          inView: inView.length,
+          rowHeight: first === null ? 0 : Math.round(first.getBoundingClientRect().height),
+          cardWidth: Math.round(document.querySelector('.dtl-card').getBoundingClientRect().width),
+        }
+      `)
+      assert(visible.cardWidth >= 500, `the card is still narrow: ${JSON.stringify(visible)}`)
+      assert(visible.rowHeight > 0 && visible.rowHeight <= 62,
+        `rows are still tall: ${JSON.stringify(visible)}`)
+      assert(visible.inView >= 8, `only ${visible.inView} rows in view — the list is still sparse`)
+
+      // 全部展开 reveals the folded branch; 全部收起 folds it away again.
+      await page.click('[data-expand-all]')
+      await page.waitFor(
+        "document.querySelector('[data-task-id=\"d0a1\"]') !== null", 'deep leaf revealed')
+      await page.click('[data-collapse-all]')
+      await page.waitFor(
+        "document.querySelector('[data-task-id=\"d0a1\"]') === null", 'deep leaf folded away')
+
+      // The flat view: leaves only, each carrying its ancestor path, and
+      // 开始做 there marks the leaf in the document.
+      await page.click('[data-view-mode="flat"]')
+      const flat = await page.client.evaluate(`
+        const leaves = [...document.querySelectorAll('[data-flat-list] [data-leaf]')]
+        const deep = document.querySelector('[data-flat-list] [data-task-id="d0a1"]')
+        return {
+          count: leaves.length,
+          deepPath: deep === null ? null : deep.querySelector('.dtl-flatPath')?.textContent,
+          view: document.querySelector('.dtl-card')?.dataset.view,
+        }
+      `)
+      assertEqual(flat.count, 13, 'the flat view lists every leaf and no parent')
+      assertEqual(flat.deepPath, 'Dense task number 0 › First leaf of the first task', 'the leaf path')
+      assertEqual(flat.view, 'flat', 'the card view')
+      await page.click('[data-flat-list] [data-task-id="d0b"] .dtl-actionDoing')
+      const marked = await page.waitState((s) => findIn(s.tasks, 'd0b')?.doing === true,
+        'a leaf marked in progress from the flat view')
+      assertEqual(findIn(marked.tasks, 'd0b').doing, true, 'the flat 开始做 did not land')
+    })
+
     if (page.client.exceptions.length > 0) {
       throw new Error(`page exceptions: ${page.client.exceptions.join(' | ')}`)
     }
@@ -527,7 +590,7 @@ try {
   await page.client.send('Runtime.enable')
   await page.client.send('Page.enable')
   await page.client.send('Emulation.setDeviceMetricsOverride', {
-    width: 420, height: 760, deviceScaleFactor: 2, mobile: false,
+    width: 600, height: 1040, deviceScaleFactor: 2, mobile: false,
   })
   await page.client.send('Page.navigate', { url: `${ORIGIN}/index.html` })
   await page.waitFor("document.readyState === 'complete'", 'page load')

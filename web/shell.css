@@ -39,10 +39,20 @@ body {
   left: 0;
   right: auto;
   bottom: auto;
-  /* A stable width: viewport units would chase the window the panel resizes. */
-  width: 384px;
-  max-width: 384px;
-  max-height: 720px;
+  /* A stable width: viewport units would chase the window the panel resizes.
+   * 548px (was 384px) is the density fix's other half: at the old width a
+   * long title plus its action row needed two lines and the list showed
+   * three or four rows; the wider card puts most titles on one line and
+   * leaves room for the view toggles in the block head. The native side
+   * guarantees the window is at least this wide (restoreFrame in
+   * PanelController.swift), so the max-width cap below only ever engages
+   * in a plain browser window, never on the panel itself. */
+  width: 548px;
+  max-width: calc(100vw - 24px);
+  /* 960px (was 720px): unused screen height is wasted glanceability. The
+   * native side clamps the window to the visible screen on every resize,
+   * so a short display simply gets a shorter card. */
+  max-height: 960px;
 }
 
 /* The collapsed chip is content sized, like the plugin's folded state. */

@@ -1,0 +1,251 @@
+/* Density layer: the panel used to show three or four tasks at a time.
+ *
+ * Loaded last so it only overrides earlier layers. The card geometry
+ * (548px wide, up to 960px tall in shell.css) buys the room; this file
+ * spends it on rows instead of chrome:
+ *
+ *   - The header, experience strip, composer and "now" strip shrink to
+ *     single compact lines. The now strip keeps its 44px completion
+ *     target, but its label/title/buttons now share one row instead of
+ *     stacking into a second plate under the title.
+ *   - Each task row is title + inline meta (doing tag / "还剩 N 个子任务")
+ *     on one line, with the always-visible word actions on a tight
+ *     second line: 24px pills at 11.5px type, 5px row padding. A row
+ *     that cost ~75-90px now costs ~55px, and the taller card shows
+ *     roughly ten to fourteen rows instead of three or four.
+ *   - Nothing about interaction changes: actions stay visible words
+ *     (no hover-only icon bar), the checkbox stays 26px, the body type
+ *     stays 15px. Density here comes from layout, not from hiding
+ *     controls behind a pointer the user may not be holding.
+ *
+ * The "可直接做" flat view and the block-head toggles that switch to it
+ * are styled at the bottom.
+ */
+
+/* ------------------------------------------------------------- chrome */
+
+.dtl-card { --dtl-gutter: 10px; }
+
+.dtl-head {
+  min-height: 48px;
+  padding: 6px 8px 6px 10px;
+}
+
+.dtl-headTitle { font-size: 17px; }
+
+.dtl-xp {
+  min-height: 28px;
+  padding: 4px 12px;
+}
+
+.dtl-form { padding: 8px 12px 4px; }
+
+.dtl-input { padding: 8px 12px; }
+
+.dtl-primary { height: 38px; }
+
+/* The floating level-up plate tracks the header height it sits under. */
+.dtl-levelUp { top: 88px; }
+
+/* ------------------------------------------------------------ now strip
+ * One row: label + task path + "more" note on the left, the two buttons
+ * on the right at their full 44px height. A long path ellipsizes to one
+ * line instead of pushing the buttons onto a second row; the full path
+ * is in the title tooltip (set in app.js).
+ */
+
+.dtl-now {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 12px 0;
+  padding: 8px 10px 8px 14px;
+}
+
+.dtl-nowText {
+  flex: 1 1 auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 1px;
+}
+
+.dtl-nowLabel { flex: 0 0 auto; }
+
+.dtl-nowTitle {
+  flex: 1 1 120px;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dtl-nowMore {
+  flex: 1 1 100%;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.dtl-nowComplete {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+.dtl-nowSplit {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.dtl-nowCalm {
+  margin: 4px 12px 0;
+  padding: 7px 14px;
+}
+
+/* ----------------------------------------------------------------- rows
+ * Title and meta share a line; the action words take a tight second
+ * line. The check and disclosure align to the title line rather than
+ * the row's top, so a wrapping title does not strand the checkbox.
+ */
+
+.dtl-scroll { padding: 2px 10px 10px; }
+
+.dtl-block { margin-top: 8px; }
+
+.dtl-blockHead {
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+
+.dtl-count { font-size: 16px; }
+
+.dtl-row {
+  align-items: center;
+  padding: 5px 7px;
+}
+
+.dtl-row::before { top: 5px; bottom: 5px; }
+
+.dtl-check { margin-top: 0; }
+
+.dtl-disclosure { margin-top: 0; }
+
+.dtl-disclosureSlot { margin-top: 0; }
+
+.dtl-bodyCol {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 2px;
+  gap: 2px 8px;
+}
+
+.dtl-title {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding-top: 0;
+  font-size: 14.5px;
+  line-height: 1.35;
+}
+
+/* Doing tag + remaining-subtask count ride on the title line now, as a
+ * quiet inline note instead of a line of their own. */
+.dtl-sub {
+  flex: 0 1 auto;
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.dtl-itemDoing > .dtl-row::before { top: 5px; bottom: 5px; }
+
+.dtl-actions {
+  flex: 1 1 100%;
+  order: 3;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.dtl-action {
+  min-width: 28px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+/* Nesting steps in less wastefully: the disclosure gutter is the main
+ * per-level cost, and at depth two the title was down to a few words. */
+.dtl-children {
+  margin-left: 4px;
+  padding-left: 6px;
+}
+
+.dtl-inlineAdd { padding: 1px 7px 4px; }
+
+/* ------------------------------------------------- block-head view switch
+ * "层级 / 可直接做 (N)" chooses how the to-do block is drawn, and the
+ * expand/collapse pair folds every subtree at once. Both are plain
+ * pills in the calm style, sized like the archive toggle.
+ */
+
+.dtl-viewToggle,
+.dtl-expandToggle {
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--dtl-dim);
+  background: transparent;
+  border: 1px solid var(--calm-line);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.dtl-viewToggle:hover,
+.dtl-expandToggle:hover {
+  color: var(--calm-accent-text);
+  background: var(--calm-accent-soft);
+  border-color: transparent;
+}
+
+.dtl-viewToggleOn,
+.dtl-viewToggleOn:hover {
+  color: var(--dtl-on-red);
+  background: var(--calm-accent);
+  border-color: transparent;
+}
+
+/* -------------------------------------------------------- flat ready list
+ * The "可直接做" view: only leaf tasks (the ones that can be started
+ * right now), each with the path it belongs to. Same row recipe as the
+ * tree — check, title/meta line, word actions — minus the disclosure
+ * column, so a leaf's whole context fits on the meta line.
+ */
+
+/* Title takes only its own width; the path note fills the rest of the
+ * line and ellipsizes. (The doing tag, when present, rides inside the
+ * same note, ahead of the path.) */
+.dtl-flatList .dtl-title { flex: 0 1 auto; }
+
+.dtl-flatList .dtl-sub {
+  flex: 1 1 100px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dtl-viewToggle,
+  .dtl-expandToggle { transition: none; }
+}

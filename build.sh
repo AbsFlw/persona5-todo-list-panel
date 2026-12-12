@@ -86,7 +86,7 @@ if [ -f "${BUILD_DIR}/AppIcon.icns" ]; then
   cp "${BUILD_DIR}/AppIcon.icns" "${CONTENTS}/Resources/AppIcon.icns"
 fi
 cp web/index.html web/app.js web/style.css web/shell.css web/doing.css web/nesting.css web/xp.css \
-   web/stats.css web/adhd.css web/ai.css \
+   web/stats.css web/adhd.css web/ai.css web/dense.css \
    web/react.production.min.js web/react-dom.production.min.js \
    "${CONTENTS}/Resources/web/"
 

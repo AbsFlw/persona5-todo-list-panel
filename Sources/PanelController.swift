@@ -18,7 +18,10 @@ import WebKit
 /// Pixels the page reserves around the card for its hard offset shadows.
 let shadowPad: CGFloat = 28
 /// Fallback panel size until the page reports its measured card size.
-let defaultPanelSize = NSSize(width: 384 + shadowPad, height: 620)
+/// The width mirrors the card's fixed 548px in shell.css (plus shadow
+/// padding); the height only has to be a sane first frame, the page's
+/// measured height replaces it as soon as it loads.
+let defaultPanelSize = NSSize(width: 548 + shadowPad, height: 900)
 /// Carbon signature identifying this app's global hot key ('TDLS').
 let hotKeySignature: OSType = 0x54444C53
 let hotKeyIdentifier: UInt32 = 1
@@ -346,10 +349,18 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
         let hasFrame = store.object(forKey: Prefs.frameX) != nil
         let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         if hasFrame {
-            let frame = NSRect(
+            // The card has a fixed 548px width (shell.css), so a frame saved
+            // by an older, narrower build must not resurrect the old layout:
+            // the page would measure itself against the restored window and
+            // never grow. Enforce the new width as a floor — unless the
+            // panel is folded, where the badge is content-sized and the
+            // page's own resize report shrinks the window right back.
+            let folded = (readDocument() as? [String: Any])?["collapsed"] as? Bool ?? false
+            let minWidth = folded ? 140 : defaultPanelSize.width
+            var frame = NSRect(
                 x: store.double(forKey: Prefs.frameX),
                 y: store.double(forKey: Prefs.frameY),
-                width: max(140, store.double(forKey: Prefs.frameW)),
+                width: max(minWidth, store.double(forKey: Prefs.frameW)),
                 // The folded badge is ~60pt of card + shadow padding, so a
                 // larger floor would grow the window on every launch and, because
                 // growth keeps the top edge, walk the panel up the screen 6pt at a
@@ -358,6 +369,12 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
             )
             // Only restore a frame that still lands on a connected display.
             if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
+                // Widening to the floor can push the right edge off-screen;
+                // pull the panel back so the whole card is reachable. The
+                // page's resize report would clamp it on load anyway, but
+                // the panel is only shown after that — no visible jump.
+                if frame.maxX > visible.maxX { frame.origin.x = visible.maxX - frame.width }
+                if frame.origin.x < visible.minX { frame.origin.x = visible.minX }
                 panel.setFrame(frame, display: false)
                 return
             }

@@ -828,7 +828,7 @@ try {
   await page.client.send('Runtime.enable')
   await page.client.send('Page.enable')
   await page.client.send('Emulation.setDeviceMetricsOverride', {
-    width: 420, height: 760, deviceScaleFactor: 2, mobile: false,
+    width: 600, height: 1040, deviceScaleFactor: 2, mobile: false,
   })
   await page.client.send('Page.navigate', { url: `${ORIGIN}/index.html` })
   await page.waitFor("document.readyState === 'complete'", 'page load')

@@ -36,6 +36,11 @@
     addPlaceholder: 'Write the next thing, press Enter',
     add: 'Add',
     todoHeading: 'To do',
+    viewTree: 'Tree',
+    viewFlat: 'Ready to do ({n})',
+    viewFlatHint: 'Only leaf tasks that can be started now, with the path they belong to',
+    expandAll: 'Expand all',
+    collapseAll: 'Collapse all',
     completedHeading: 'Completed',
     emptyTodo: 'Nothing here yet. Write just one thing above — the most important one — and press Enter.',
     emptyCompleted: 'Finished tasks land here, out of the way.',
@@ -179,6 +184,11 @@
     addPlaceholder: '写下下一件要做的事，按回车',
     add: '添加',
     todoHeading: '待办',
+    viewTree: '层级',
+    viewFlat: '可直接做 ({n})',
+    viewFlatHint: '只列可以直接开始的叶子任务，附所属路径',
+    expandAll: '全部展开',
+    collapseAll: '全部收起',
     completedHeading: '已完成',
     emptyTodo: '还没有待办。先只写一件最重要的，写在上方输入框里，按回车保存。',
     emptyCompleted: '做完的事都收在这里，不挡视线。',
@@ -1624,6 +1634,48 @@
   }
 
   /**
+   * Fold or unfold every subtree at once, returning the same tree reference
+   * when every node already carries the requested state.
+   * @param {any[]} nodes
+   * @param {boolean} collapsed
+   * @returns {any[]}
+   */
+  function setAllNodesCollapsed(nodes, collapsed) {
+    var changed = false
+    var next = nodes.map(function (node) {
+      var children = node.children.length > 0 ? setAllNodesCollapsed(node.children, collapsed) : node.children
+      if (node.children.length === 0 || (node.collapsed === collapsed && children === node.children)) return node
+      changed = true
+      return { ...node, collapsed: collapsed, children: children }
+    })
+    return changed ? next : nodes
+  }
+
+  /**
+   * Every leaf (a task with no subtasks — the only kind that can be started
+   * directly) in tree order, with the ancestor trail that says what piece
+   * of work it belongs to. This is the flat "ready to do" view's data: the
+   * tree answers "what is everything", this answers "what could I pick up
+   * next", without making the user unfold every branch to find out.
+   * @param {any[]} nodes
+   * @param {any[]} trail
+   * @returns {{node: any, trail: any[]}[]}
+   */
+  function collectLeaves(nodes, trail) {
+    var path = trail === undefined ? [] : trail
+    var leaves = []
+    for (var i = 0; i < nodes.length; i += 1) {
+      var node = nodes[i]
+      if (node.children.length === 0) {
+        leaves.push({ node: node, trail: path })
+      } else {
+        leaves = leaves.concat(collectLeaves(node.children, path.concat(node)))
+      }
+    }
+    return leaves
+  }
+
+  /**
    * Unfold every ancestor of one node so the node itself is visible; a node
    * keeps its own disclosure state.
    * @param {any[]} nodes
@@ -2314,6 +2366,129 @@
     )
   }
 
+  /**
+   * The flat "ready to do" list: every leaf task in tree order, with its
+   * ancestor path as the meta line. Leaves are the only tasks that can be
+   * marked in progress (a parent's mark is derived from its subtasks), so
+   * this is the shortlist to pick the next thing from. Completing a leaf
+   * here takes it off the list and the next one slides up — the same
+   * complete/undo/doing/rename/delete verbs as the tree rows, minus the
+   * disclosure column and the drag-to-nest affordance, which belong to
+   * the tree view.
+   */
+  function FlatTaskList(props) {
+    var leaves = props.leaves
+    var t = props.t
+    var shared = props.shared
+    return h(
+      'ul',
+      { role: 'list', className: 'dtl-list dtl-flatList', 'data-flat-list': '' },
+      leaves.map(function (leaf) {
+        var node = leaf.node
+        var doing = node.doing === true
+        var pathText = leaf.trail.map(function (ancestor) { return ancestor.title }).join(' › ')
+        return h(
+          'li',
+          {
+            key: node.id,
+            className: doing ? 'dtl-item dtl-itemDoing' : 'dtl-item',
+            'data-task-id': node.id,
+            'data-leaf': '',
+          },
+          h(
+            'div',
+            { className: 'dtl-row' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dtl-check',
+                role: 'checkbox',
+                'aria-checked': false,
+                'aria-label': t('complete') + ': ' + node.title,
+                title: t('complete'),
+                onClick: function () { shared.onComplete(node.id) },
+              },
+              h('span', { className: 'dtl-checkGlyph' }, h(CheckGlyph, { size: 14 })),
+            ),
+            h(
+              'div',
+              { className: 'dtl-bodyCol' },
+              shared.editingId === node.id
+                ? h(TitleEditor, {
+                    initial: node.title,
+                    label: t('renameHint'),
+                    onCommit: function (title) { shared.onRename(node.id, title) },
+                    onCancel: shared.onCancelEdit,
+                  })
+                : h(
+                    'span',
+                    {
+                      className: 'dtl-title',
+                      title: t('renameHint'),
+                      onDoubleClick: function () { shared.onStartEdit(node.id) },
+                    },
+                    node.title,
+                  ),
+              doing || pathText !== ''
+                ? h(
+                    'span',
+                    { className: doing ? 'dtl-sub dtl-subCombo' : 'dtl-sub' },
+                    doing
+                      ? h('span', { className: 'dtl-doingTag' }, h('span', null, t('doingTag')))
+                      : null,
+                    doing && pathText !== '' ? h('span', { 'aria-hidden': true }, '·') : null,
+                    pathText !== '' ? h('span', { className: 'dtl-flatPath' }, pathText) : null,
+                  )
+                : null,
+              h(
+                'div',
+                { className: 'dtl-actions' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: doing
+                      ? 'dtl-action dtl-actionDoing dtl-actionDoingOn'
+                      : 'dtl-action dtl-actionDoing',
+                    title: doing ? t('clearDoing') : t('markDoing'),
+                    'aria-label': doing ? t('clearDoing') : t('markDoing') + ': ' + node.title,
+                    'aria-pressed': doing,
+                    onClick: function () { shared.onToggleDoing(node.id) },
+                  },
+                  h(DoingGlyph, { size: 13 }),
+                  h('span', { className: 'dtl-actionLabel' }, doing ? t('doingNow') : t('startDoing')),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dtl-action',
+                    title: t('rename'),
+                    'aria-label': t('rename'),
+                    onClick: function () { shared.onStartEdit(node.id) },
+                  },
+                  h('span', { className: 'dtl-actionLabel' }, t('rename')),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dtl-action dtl-actionDanger',
+                    title: t('delete'),
+                    'aria-label': t('delete'),
+                    onClick: function () { shared.onDelete(node.id) },
+                  },
+                  h('span', { className: 'dtl-actionLabel' }, t('delete')),
+                ),
+              ),
+            ),
+          ),
+        )
+      }),
+    )
+  }
+
   // ------------------------------------------------------------ statistics --
 
   /** @param {number} size @returns {import('react').ReactElement} rising bars, for the statistics toggle. */
@@ -2955,6 +3130,13 @@
     var showCompletedState = React.useState(false)
     var showCompleted = showCompletedState[0]
     var setShowCompleted = showCompletedState[1]
+    // How the to-do block is drawn: the tree ('tree', the default — nesting,
+    // drag-to-nest, the works) or the flat shortlist of leaves that can be
+    // started now ('flat'). View state only, like the archive fold: the
+    // document is the same either way, and reopening comes back to the tree.
+    var viewModeState = React.useState('tree')
+    var viewMode = viewModeState[0]
+    var setViewMode = viewModeState[1]
     // AI breakdown sheet state for one task (see AiBreakdownPanel), plus the
     // local-AI settings it runs against. Both are view state: the settings
     // persist through the bridge, the sheet is gone on relaunch.
@@ -3437,6 +3619,13 @@
             return node.children.length === 0 ? node : { ...node, collapsed: node.collapsed !== true }
           }),
         }
+      })
+    }
+
+    /** Fold or unfold every subtree in the to-do block in one press. */
+    var setAllCollapsed = function (collapsed) {
+      commit(function (current) {
+        return { ...current, tasks: setAllNodesCollapsed(current.tasks, collapsed) }
       })
     }
 
@@ -4076,6 +4265,11 @@
     // it goes quiet and only reports the day so far, if there is anything
     // to report; an empty strip would just be more chrome.
     var focused = findFirstDoing(data.tasks)
+    // The flat shortlist, recomputed with the tree it points into: the
+    // block-head toggle wears its size, so picking the next thing starts
+    // from knowing how many things can actually be picked.
+    var readyLeaves = collectLeaves(data.tasks)
+    var anySubtasks = data.tasks.some(function (node) { return node.children.length > 0 })
     var todayDone = historyValue(data.history)[dayKeyOf(new Date())] || 0
     var nowStrip = null
     if (focused !== null) {
@@ -4090,7 +4284,9 @@
           'div',
           { className: 'dtl-nowText' },
           h('span', { className: 'dtl-nowLabel' }, t('nowLabel')),
-          h('span', { className: 'dtl-nowTitle' }, focusPath),
+          // The strip is one line now (dense.css), so a long path ellipsizes;
+          // the tooltip carries the whole of it.
+          h('span', { className: 'dtl-nowTitle', title: focusPath }, focusPath),
           doingCount > 1
             ? h('span', { className: 'dtl-nowMore' }, t('nowMore', { n: doingCount - 1 }))
             : null,
@@ -4157,7 +4353,7 @@
         // style themselves by tier, and so tests can read it without parsing.
         'data-level': progress.level,
         'data-xp': progress.xp,
-        'data-view': statsOpen ? 'stats' : 'list',
+        'data-view': statsOpen ? 'stats' : viewMode === 'flat' ? 'flat' : 'list',
       },
       h('span', {
         className: 'dtl-probe',
@@ -4466,10 +4662,63 @@
                                 t('moveToRootHint'),
                               )
                             : null,
+                          // View switch for the whole block: the tree, or the
+                          // flat shortlist of leaves that can be started now.
+                          // Fold/unfold-everything only means something in the
+                          // tree, so it comes and goes with that view.
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: viewMode === 'tree' ? 'dtl-viewToggle dtl-viewToggleOn' : 'dtl-viewToggle',
+                              'data-view-mode': 'tree',
+                              'aria-pressed': viewMode === 'tree',
+                              onClick: function () { setViewMode('tree') },
+                            },
+                            t('viewTree'),
+                          ),
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: viewMode === 'flat' ? 'dtl-viewToggle dtl-viewToggleOn' : 'dtl-viewToggle',
+                              'data-view-mode': 'flat',
+                              'aria-pressed': viewMode === 'flat',
+                              title: t('viewFlatHint'),
+                              onClick: function () { setViewMode('flat') },
+                            },
+                            t('viewFlat', { n: readyLeaves.length }),
+                          ),
+                          viewMode === 'tree' && anySubtasks
+                            ? h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'dtl-expandToggle',
+                                  'data-expand-all': '',
+                                  onClick: function () { setAllCollapsed(false) },
+                                },
+                                t('expandAll'),
+                              )
+                            : null,
+                          viewMode === 'tree' && anySubtasks
+                            ? h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'dtl-expandToggle',
+                                  'data-collapse-all': '',
+                                  onClick: function () { setAllCollapsed(true) },
+                                },
+                                t('collapseAll'),
+                              )
+                            : null,
                         ),
                         data.tasks.length === 0
                           ? h('p', { className: 'dtl-empty' }, t('emptyTodo'))
-                          : h(TaskTree, { nodes: data.tasks, depth: 0, t: t, shared: shared }),
+                          : viewMode === 'flat'
+                            ? h(FlatTaskList, { leaves: readyLeaves, t: t, shared: shared })
+                            : h(TaskTree, { nodes: data.tasks, depth: 0, t: t, shared: shared }),
                       ),
                       h(
                         'section',
