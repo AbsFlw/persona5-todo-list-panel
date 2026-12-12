@@ -84,6 +84,7 @@
     summaryDoing: '{pending} open · {doing} doing · {done} completed',
     nowLabel: 'Do this one now',
     nowMore: '{n} more in progress',
+    foldMore: '+{n} more',
     nowComplete: 'Done with this',
     nowSplit: 'Break it down',
     startDoing: 'Start',
@@ -232,6 +233,7 @@
     summaryDoing: '{pending}\u00a0项\u00a0待\u00a0办 · {doing} 项进行中 · {done}\u00a0项\u00a0已\u00a0完\u00a0成',
     nowLabel: '现在只做这一件',
     nowMore: '还有 {n} 件正在进行中',
+    foldMore: '还有 {n} 件',
     nowComplete: '完成这件',
     nowSplit: '拆小这件',
     startDoing: '开始做',
@@ -3159,6 +3161,7 @@
     var taskDragRef = React.useRef(null)
     var loadedRef = React.useRef(false)
     var collapseCommand = React.useRef(null)
+    var collapseIfIdleCommand = React.useRef(null)
     var aiSettingsCommand = React.useRef(null)
     var aiRequestRef = React.useRef(null)
     var aiSeqRef = React.useRef(0)
@@ -3377,6 +3380,21 @@
       bridge.collapsed(data.collapsed === true)
     }, [data.collapsed])
 
+    // A plain browser has no native shell to notice attention leaving the
+    // panel, so its window losing focus stands in for the outside click the
+    // shell watches for. The native build must not listen here as well: its
+    // page blurs for things that are not "elsewhere" (the panel's own
+    // context menu), and the shell's outside-click/resign-active pair is
+    // what decides there.
+    React.useEffect(function () {
+      if (bridge.native) return undefined
+      var onBlur = function () {
+        if (collapseIfIdleCommand.current !== null) collapseIfIdleCommand.current()
+      }
+      window.addEventListener('blur', onBlur)
+      return function () { window.removeEventListener('blur', onBlur) }
+    }, [])
+
     // Commands the native menu drives: fold/unfold, and the synchronous
     // document handover used while the app is quitting.
     React.useEffect(function () {
@@ -3387,6 +3405,9 @@
         },
         toggleCollapse: function () {
           if (collapseCommand.current !== null) collapseCommand.current()
+        },
+        collapseIfIdle: function () {
+          if (collapseIfIdleCommand.current !== null) collapseIfIdleCommand.current()
         },
         openAISettings: function () {
           if (aiSettingsCommand.current !== null) aiSettingsCommand.current()
@@ -3605,10 +3626,30 @@
       restoreFocus('undo')
     }
 
+    var setPanelCollapsed = function (value) {
+      commit(function (current) {
+        return current.collapsed === value ? current : { ...current, collapsed: value }
+      })
+    }
+
     var toggleCollapsed = function () {
       commit(function (current) { return { ...current, collapsed: !current.collapsed } })
     }
     collapseCommand.current = toggleCollapsed
+
+    // Attention left the panel (a click in another app, say): fold it out of
+    // the way — unless something here would lose work by folding. Renaming
+    // and the subtask box hold their text in row-local state that unmounting
+    // would discard, an open AI sheet or settings form is mid-thought, and a
+    // drag is still deciding where its task lands. The composer draft is
+    // panel state, so it survives the fold untouched; so does an open stats
+    // view, which is still there when the panel unfolds again.
+    var collapseIfIdle = function () {
+      if (latest.current.collapsed === true) return
+      if (editingId !== null || addingUnder !== null || ai !== null || aiSettingsOpen || dragSource !== null) return
+      setPanelCollapsed(true)
+    }
+    collapseIfIdleCommand.current = collapseIfIdle
 
     /** Fold or unfold one task's subtasks; only tasks with subtasks carry this state. */
     var toggleNodeCollapsed = function (id) {
@@ -4265,6 +4306,14 @@
     // it goes quiet and only reports the day so far, if there is anything
     // to report; an empty strip would just be more chrome.
     var focused = findFirstDoing(data.tasks)
+    // The focused task's path, shared by the "now" strip and the folded
+    // chip's doing line: ancestors first, the task itself last.
+    var focusedPath = focused === null
+      ? null
+      : focused.trail
+        .map(function (node) { return node.title })
+        .concat(focused.node.title)
+        .join(' › ')
     // The flat shortlist, recomputed with the tree it points into: the
     // block-head toggle wears its size, so picking the next thing starts
     // from knowing how many things can actually be picked.
@@ -4273,10 +4322,6 @@
     var todayDone = historyValue(data.history)[dayKeyOf(new Date())] || 0
     var nowStrip = null
     if (focused !== null) {
-      var focusPath = focused.trail
-        .map(function (node) { return node.title })
-        .concat(focused.node.title)
-        .join(' › ')
       nowStrip = h(
         'div',
         { key: 'now', className: 'dtl-now' },
@@ -4286,7 +4331,7 @@
           h('span', { className: 'dtl-nowLabel' }, t('nowLabel')),
           // The strip is one line now (dense.css), so a long path ellipsizes;
           // the tooltip carries the whole of it.
-          h('span', { className: 'dtl-nowTitle', title: focusPath }, focusPath),
+          h('span', { className: 'dtl-nowTitle', title: focusedPath }, focusedPath),
           doingCount > 1
             ? h('span', { className: 'dtl-nowMore' }, t('nowMore', { n: doingCount - 1 }))
             : null,
@@ -4335,6 +4380,10 @@
     var className = [
       'dtl-card',
       collapsed ? 'dtl-collapsed' : '',
+      // Folded with work in flight, the chip widens to a known measure so
+      // the doing line below can ellipsize instead of stretching the card
+      // to whatever its longest title wants (fold.css).
+      collapsed && focused !== null ? 'dtl-foldCard' : '',
       dragging ? 'dtl-dragging' : '',
       dragSource !== null ? 'dtl-taskDragging' : '',
     ].filter(Boolean).join(' ')
@@ -4481,6 +4530,31 @@
           ),
         ),
       ),
+      // Folded, the chip still names the one thing in hand — the first task
+      // marked in progress, path included, the same "now" the expanded
+      // panel's strip names. One line only: a long path ellipsizes (the
+      // tooltip carries it whole) and any further in-progress tasks are a
+      // quiet "+N more", not more rows. Pressing the line unfolds the
+      // panel, like the header's chevron does; with nothing in progress
+      // the chip stays exactly as small as it was.
+      collapsed && focused !== null
+        ? h(
+            'button',
+            {
+              type: 'button',
+              className: 'dtl-foldDoing',
+              title: focusedPath,
+              'aria-label': t('expand') + ': ' + focusedPath,
+              'aria-expanded': false,
+              onClick: function () { setPanelCollapsed(false) },
+            },
+            h('span', { className: 'dtl-foldDoingTag' }, t('doingNow')),
+            h('span', { className: 'dtl-foldDoingTitle' }, focusedPath),
+            doingCount > 1
+              ? h('span', { className: 'dtl-foldDoingMore' }, t('foldMore', { n: doingCount - 1 }))
+              : null,
+          )
+        : null,
       // The experience strip sits right under the header, outside the scrolling
       // list, so the answer to finishing something is always on screen.
       collapsed || phase !== 'ready'

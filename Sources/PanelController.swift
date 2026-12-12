@@ -143,6 +143,9 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
     private var isReady = false
     private var dragAnchor: NSPoint?
     private var dragOrigin: NSPoint?
+    /// Global monitor for clicks in other apps; both this and the
+    /// resign-active notification fold the panel out of the way.
+    private var globalClickMonitor: Any?
     /// In-flight local-AI requests by page-side id, and the ids the page has
     /// cancelled (checked between the model-list and chat stages, so a
     /// cancel during discovery still stops the chat call).
@@ -161,6 +164,13 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
     var onQuitFlushed: (() -> Void)?
 
     // MARK: Lifecycle
+
+    deinit {
+        if let monitor = globalClickMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        NotificationCenter.default.removeObserver(self)
+    }
 
     override init() {
         super.init()
@@ -201,6 +211,28 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
         panel.level = .floating
         panel.onActivationClick = { [weak self] in
             self?.claimFirstResponder()
+        }
+
+        // Attention leaving the panel folds it: a click in another app, or
+        // any other way this app stops being the active one (⌘Tab, a
+        // screen switch). The page decides whether folding is safe right
+        // now — an edit or an open sheet holds it off (see collapseIfIdle
+        // in app.js) — so both triggers ask the same idempotent question.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(applicationDidResignActive),
+            name: NSApplication.didResignActiveNotification,
+            object: nil
+        )
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            // A global-monitor event has no window to locate in; the
+            // mouse's screen position at the click is the location.
+            let point = NSEvent.mouseLocation
+            DispatchQueue.main.async { [weak self] in
+                self?.outsideClickLanded(at: point)
+            }
         }
 
         seedDocumentIfNeeded()
@@ -946,6 +978,52 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
     /// Fold or unfold the panel. The page owns this state; this only asks it.
     func toggleCollapse() {
         evaluate("window.__todo && window.__todo.commands && window.__todo.commands.toggleCollapse()")
+    }
+
+    /// Fold the panel because attention went elsewhere, unless the page is
+    /// holding something that folding would lose (an edit, an open sheet —
+    /// the page's call). The page-side command is idempotent, so the click
+    /// monitor and the resign-active notification may both ask.
+    func collapseIfPanelIdle(retried: Bool = false) {
+        guard panel.isVisible, !isCollapsed, dragAnchor == nil, !NSApp.isHidden else { return }
+        evaluate("window.__todo && window.__todo.commands && window.__todo.commands.collapseIfIdle && window.__todo.commands.collapseIfIdle()")
+        // Resign-active asks land while WebKit may be suspending the page,
+        // which can drop the evaluation outright. The page reports its
+        // folded state back within a frame or two, so ask once more if it
+        // never arrived; a page that refused (an edit is open) refuses
+        // again, and one that already folded is a no-op for the asking.
+        if !retried {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self = self, !self.isCollapsed else { return }
+                self.collapseIfPanelIdle(retried: true)
+            }
+        }
+    }
+
+    @objc private func applicationDidResignActive() {
+        collapseIfPanelIdle()
+    }
+
+    /// A mouse-down in some other app: the literal "clicked somewhere else".
+    /// It reaches clicks the resign notification cannot — another window of
+    /// an app that is already active, the desktop while Finder already owns
+    /// the screen — so the panel folds on the first stray click, not only
+    /// on app switches.
+    private func outsideClickLanded(at location: NSPoint) {
+        // Clicks in the menu bar belong to the menu bar, not to another
+        // app: our own status item opens its menu from there, and folding
+        // the panel under it would collapse the thing the user just went
+        // to adjust (pin, language, visibility) out from under the menu.
+        for screen in NSScreen.screens {
+            let frame = screen.frame
+            let barBottom = screen.visibleFrame.maxY
+            if barBottom > frame.minY, barBottom < frame.maxY,
+               location.x >= frame.minX, location.x < frame.maxX,
+               location.y >= barBottom {
+                return
+            }
+        }
+        collapseIfPanelIdle()
     }
 
     // MARK: Context menu

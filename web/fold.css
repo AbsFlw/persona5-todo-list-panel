@@ -1,0 +1,80 @@
+/* Folded chip extras: the one in-progress task, named under the header.
+ *
+ * Loaded last (after dense.css) so it only overrides earlier layers.
+ * Folding is what happens when attention leaves the panel, and the calm
+ * design's whole point is that the one thing in hand stays visible without
+ * opening anything: so while folded, the first task marked in progress
+ * gets one quiet line under the badge — its tag, its title with the
+ * ancestor path, and a "+N more" when more work is in flight. Pressing the
+ * line unfolds the panel. With nothing in progress there is no line and
+ * the chip is its old compact self.
+ *
+ * The card takes a known width while the line shows (420px, still well
+ * under the expanded 548px): a shrink-to-fit chip would otherwise size
+ * itself to the longest title's full text, and the line could never
+ * ellipsize. 420px is also wide enough for the header row the chip
+ * carries, so the badge never wraps.
+ */
+
+.dtl-card.dtl-collapsed.dtl-foldCard {
+  width: min(420px, calc(100vw - 28px));
+}
+
+.dtl-foldDoing {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 16px);
+  margin: 8px;
+  padding: 7px 10px;
+  font: inherit;
+  text-align: left;
+  color: var(--dtl-ink);
+  background: var(--calm-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--calm-accent) 35%, transparent);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.dtl-foldDoing:hover {
+  background: var(--calm-accent-soft-hover);
+}
+
+.dtl-foldDoing:focus-visible {
+  outline: 2px solid var(--calm-accent);
+  outline-offset: 2px;
+}
+
+.dtl-foldDoingTag {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  color: var(--calm-accent-text);
+  white-space: nowrap;
+}
+
+.dtl-foldDoingTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dtl-foldDoingMore {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--dtl-dim);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dtl-foldDoing { transition: none; }
+}
