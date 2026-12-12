@@ -146,6 +146,10 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
     /// Global monitor for clicks in other apps; both this and the
     /// resign-active notification fold the panel out of the way.
     private var globalClickMonitor: Any?
+    /// The scheduled second asking after a fold request WebKit may have
+    /// dropped; any state report from the page retires it (see
+    /// noteCollapsed), so a manual unfold in the meantime is never undone.
+    private var pendingCollapseRetry: DispatchWorkItem?
     /// In-flight local-AI requests by page-side id, and the ids the page has
     /// cancelled (checked between the model-list and chat stages, so a
     /// cancel during discovery still stops the chat call).
@@ -169,6 +173,7 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
         if let monitor = globalClickMonitor {
             NSEvent.removeMonitor(monitor)
         }
+        pendingCollapseRetry?.cancel()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -279,6 +284,14 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
     func focusPanelIfVisible() {
         guard isVisible else { return }
         panel.makeKey()
+        // Coming forward is the moment to reconcile the mirrored folded
+        // state: a report posted while the app was inactive may have been
+        // dropped with the suspended page, leaving the mirror stale —
+        // asking from a stale "expanded" would re-ask the already-folded
+        // page on every stray click. Ask the page where it stands.
+        if isReady {
+            evaluate("window.__todo && window.__todo.commands && window.__todo.commands.reportCollapsed && window.__todo.commands.reportCollapsed()")
+        }
     }
 
     /// The web view must be the window's first responder, or key events stop at
@@ -972,6 +985,13 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
     private(set) var isCollapsed = false
 
     private func noteCollapsed(_ value: Bool) {
+        // The page answered — folded, refused, or unfolded by hand. Any of
+        // these retires a pending retry: re-asking after a manual unfold
+        // would fold the panel under the user's next click.
+        if let retry = pendingCollapseRetry {
+            retry.cancel()
+            pendingCollapseRetry = nil
+        }
         if isCollapsed != value { isCollapsed = value }
     }
 
@@ -988,15 +1008,20 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
         guard panel.isVisible, !isCollapsed, dragAnchor == nil, !NSApp.isHidden else { return }
         evaluate("window.__todo && window.__todo.commands && window.__todo.commands.collapseIfIdle && window.__todo.commands.collapseIfIdle()")
         // Resign-active asks land while WebKit may be suspending the page,
-        // which can drop the evaluation outright. The page reports its
-        // folded state back within a frame or two, so ask once more if it
-        // never arrived; a page that refused (an edit is open) refuses
-        // again, and one that already folded is a no-op for the asking.
+        // which can drop the evaluation outright, so ask once more if the
+        // page never answered. The retry is cancelled by the first state
+        // report that does arrive (see noteCollapsed) — a fold the page
+        // refused, one it performed, and crucially one the user undid by
+        // unfolding in the meantime all count as answers, so the retry
+        // can never fold a panel the user just opened by hand.
         if !retried {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            pendingCollapseRetry?.cancel()
+            let retry = DispatchWorkItem { [weak self] in
                 guard let self = self, !self.isCollapsed else { return }
                 self.collapseIfPanelIdle(retried: true)
             }
+            pendingCollapseRetry = retry
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: retry)
         }
     }
 
@@ -1010,6 +1035,12 @@ final class PanelController: NSObject, WKScriptMessageHandler, NSWindowDelegate 
     /// the screen — so the panel folds on the first stray click, not only
     /// on app switches.
     private func outsideClickLanded(at location: NSPoint) {
+        // A click that lands on the panel itself is not "elsewhere", even
+        // when it arrives while the app is still inactive (the click that
+        // comes back to unfold the chip, for instance). The panel window
+        // is the card plus its shadow pad, so anything inside its frame
+        // reached us, not another app.
+        if panel.frame.contains(location) { return }
         // Clicks in the menu bar belong to the menu bar, not to another
         // app: our own status item opens its menu from there, and folding
         // the panel under it would collapse the thing the user just went

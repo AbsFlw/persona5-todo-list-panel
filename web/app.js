@@ -3191,6 +3191,7 @@
     var loadedRef = React.useRef(false)
     var collapseCommand = React.useRef(null)
     var collapseIfIdleCommand = React.useRef(null)
+    var lastManualExpandAt = React.useRef(0)
     var aiSettingsCommand = React.useRef(null)
     var aiRequestRef = React.useRef(null)
     var aiSeqRef = React.useRef(0)
@@ -3438,6 +3439,11 @@
         collapseIfIdle: function () {
           if (collapseIfIdleCommand.current !== null) collapseIfIdleCommand.current()
         },
+        // The shell asks where the fold stands when the app comes forward,
+        // because a report posted while inactive may never have arrived.
+        reportCollapsed: function () {
+          bridge.collapsed(latest.current.collapsed === true)
+        },
         openAISettings: function () {
           if (aiSettingsCommand.current !== null) aiSettingsCommand.current()
         },
@@ -3656,12 +3662,16 @@
     }
 
     var setPanelCollapsed = function (value) {
+      // Unfolding through here is always the user's own press (the doing
+      // line); the auto-fold below only ever asks for `true`.
+      if (value === false) lastManualExpandAt.current = Date.now()
       commit(function (current) {
         return current.collapsed === value ? current : { ...current, collapsed: value }
       })
     }
 
     var toggleCollapsed = function () {
+      if (latest.current.collapsed === true) lastManualExpandAt.current = Date.now()
       commit(function (current) { return { ...current, collapsed: !current.collapsed } })
     }
     collapseCommand.current = toggleCollapsed
@@ -3675,6 +3685,12 @@
     // view, which is still there when the panel unfolds again.
     var collapseIfIdle = function () {
       if (latest.current.collapsed === true) return
+      // An ask landing just after a manual unfold is a stale one — the
+      // shell's delayed retry for an evaluation it thought was dropped,
+      // whose cancellation report never arrived. Folding now would undo
+      // the user's press under their next click. A real click-away a
+      // moment later asks again and folds then.
+      if (Date.now() - lastManualExpandAt.current < 1000) return
       if (editingId !== null || addingUnder !== null || ai !== null || aiSettingsOpen || dragSource !== null) return
       setPanelCollapsed(true)
     }

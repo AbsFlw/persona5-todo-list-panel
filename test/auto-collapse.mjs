@@ -281,6 +281,19 @@ const flow = {
       assertEqual(view.rows, 0, 'the doing line only shows while folded')
     })
 
+    // Regression: a fold ask that lands right after the manual unfold
+    // (the shell's delayed retry for a possibly dropped evaluation) must
+    // not undo it under the user's next click; once the moment passes a
+    // real click-away folds again.
+    await test('a stale fold ask right after unfolding does not refold', async () => {
+      await page.client.evaluate(`window.__todo.commands.collapseIfIdle(); return true`)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      assertEqual((await page.foldView()).collapsed, false, 'still expanded after the stale ask')
+      await new Promise((resolve) => setTimeout(resolve, 1100))
+      await page.blur()
+      await page.waitState((s) => s.collapsed === true, 'folded by a real blur after the grace')
+    })
+
     // Folded with doing tasks buried in a subtree and a third one loose
     // at the top level: two lines show the deep leaves with their paths,
     // the third is counted quietly instead of listed.
