@@ -9,6 +9,12 @@
  * Restoring a completed task takes its points back, so the counter cannot be
  * farmed by ticking and unticking the same row.
  *
+ * How a completion is announced is session-only and never touches the
+ * numbers: completions landing within twenty seconds of each other build a
+ * combo shown on the gain pop, the toast names the day's first finish and
+ * every fifth after it, and finishing a whole branch gets its own word when
+ * the day has nothing to say. Restoring a task breaks the combo.
+ *
  * Serves web/ over HTTP, drives headless Chrome through the DevTools protocol,
  * and checks the DOM and the persisted document.
  * Run: node test/xp.mjs
@@ -217,9 +223,12 @@ const page = {
       const rank = document.querySelector('.dtl-xpRank')
       const value = document.querySelector('.dtl-xpValue')
       const collapsedLevel = document.querySelector('.dtl-headLevel')
+      const undoText = document.querySelector('.dtl-undoText')
       return {
         xp: card === null ? null : Number(card.getAttribute('data-xp')),
         level: card === null ? null : Number(card.getAttribute('data-level')),
+        combo: strip === null ? null : strip.getAttribute('data-combo'),
+        toast: undoText === null ? null : undoText.textContent,
         hasStrip: strip !== null,
         plate: plate === null ? null : plate.textContent,
         rank: rank === null ? null : rank.textContent,
@@ -317,6 +326,8 @@ const flow = {
       assertEqual(view.xp, 1, 'experience after one completion')
       assertEqual(parseFloat(view.fill), 20, 'bar width')
       assertEqual(view.gain, '+1 经验', 'the gain pop')
+      assertEqual(view.combo, '1', 'the first finish opens a run of one')
+      assertEqual(view.toast, '已完成「Alpha」 · 今日首件', 'the completion toast names the day’s first finish')
       assertEqual(view.value, null, 'the pop should take the slot, not stack on the readout')
       await page.screenshot('xp-after-one-task.png')
       // The reward hands the slot back to the running numbers.
@@ -329,6 +340,12 @@ const flow = {
       const state = await page.waitState((s) => s.xp === 2, 'two points of experience')
       assertEqual(state.xp, 2, 'experience after completing a subtask')
       assertEqual(findIn(state.tasks, 'k1'), null, 'the subtask is still open')
+      // Back-to-back finishes are a run: the pop says so, and an ordinary
+      // second finish earns no extra word in the toast.
+      const view = await page.xpView()
+      assertEqual(view.gain, '+1 经验 · 连击 ×2', 'the gain pop joins the run')
+      assertEqual(view.combo, '2', 'the combo counter on the strip')
+      assertEqual(view.toast, '已完成「Box lid」', 'an ordinary finish gets no extra word')
     })
 
     await test('completing a parent pays for every subtask it carries', async () => {
@@ -347,7 +364,10 @@ const flow = {
       assert(view.levelUp !== null, 'the level-up plate is missing')
       assert(view.levelUp.includes('等级提升'), `unexpected level-up text: ${view.levelUp}`)
       assertEqual(view.levelUpMeta, 'Lv.2 · 新手', 'level-up meta line')
-      assertEqual(view.gain, '+3 经验', 'the gain pop for the whole box')
+      assertEqual(view.gain, '+3 经验 · 连击 ×3', 'the gain pop for the whole box, still in the run')
+      // Two finishes were already banked today and the box lands on the fifth:
+      // the day's milestone gets the word, ahead of "whole branch".
+      assertEqual(view.toast, '已完成「Box」 · 今日第 5 件', 'the toast names the milestone the box crossed')
       await page.screenshot('xp-level-up.png')
       await page.waitFor("document.querySelector('.dtl-xpValue') !== null", 'the readout back')
       assertEqual((await page.xpView()).value, '0 / 10', 'the next level costs more')
@@ -375,6 +395,19 @@ const flow = {
       }
       const state = await page.waitState((s) => s.xp === before, 'the total unchanged')
       assertEqual(state.xp, before, 'experience after three tick/untick rounds')
+    })
+
+    await test('restoring a task breaks the combo, so the next finish starts a new run', async () => {
+      // The rounds above each ticked Beta and undid it inside the combo
+      // window; without the reset this finish would claim a long run.
+      await page.complete('b')
+      const view = await page.xpView()
+      assertEqual(view.gain, '+1 经验', 'a fresh run shows no combo suffix')
+      assertEqual(view.combo, '1', 'the combo counter after the restores')
+      // Leave the list as the farming rounds left it: Beta open, points back.
+      await page.restore('b')
+      const state = await page.waitState((s) => s.xp === 2, 'Beta restored again')
+      assertEqual(findIn(state.tasks, 'b') !== null, true, 'Beta is open again')
     })
 
     await test('deleting a finished row keeps the experience it paid', async () => {
@@ -449,6 +482,21 @@ const flow = {
       assertEqual(folded.collapsedLevel, 'Lv.3', 'the folded level plate')
       assertEqual(folded.hasStrip, false, 'the strip should be hidden while folded')
       await page.screenshot('xp-folded-badge.png')
+    })
+
+    // A quiet day, nothing crossed: finishing a branch still gets a word of
+    // its own, so a box and a loose row do not feel like the same event.
+    await page.load(documentWith([
+      node('leaf', 'Leaf'),
+      node('crate', 'Crate', { children: [node('c1', 'Crate lid'), node('c2', 'Crate tape')] }),
+    ]))
+
+    await test('finishing a whole branch gets its own word when the day is quiet', async () => {
+      await page.complete('leaf')
+      await page.complete('crate')
+      const view = await page.xpView()
+      assertEqual(view.gain, '+3 经验 · 连击 ×2', 'the gain pop for the whole crate')
+      assertEqual(view.toast, '已完成「Crate」 · 一整棵完成', 'the toast names the whole branch')
     })
 
     await page.client.send('Emulation.setEmulatedMedia', {

@@ -92,6 +92,11 @@
     xpAria: 'Level {level}, {into} of {need} experience',
     xpTitle: '{xp} experience in total',
     xpGain: '+{n} EXP',
+    comboSuffix: '· ×{n} combo',
+    todayFirst: 'first one today',
+    todayMilestone: '{n} done today',
+    wholeBranch: 'whole branch done',
+    todayNearGoal: 'One more to {n} done today.',
     levelUp: 'LEVEL UP',
     levelUpAria: 'Level up! Now level {level}, {rank}',
     rankRookie: 'ROOKIE',
@@ -230,6 +235,11 @@
     xpAria: '等级 {level}，经验 {into} / {need}',
     xpTitle: '累计经验 {xp}',
     xpGain: '+{n} 经验',
+    comboSuffix: '· 连击 ×{n}',
+    todayFirst: '今日首件',
+    todayMilestone: '今日第 {n} 件',
+    wholeBranch: '一整棵完成',
+    todayNearGoal: '就差 1 件到今日第 {n} 件。',
     levelUp: '等级提升',
     levelUpAria: '升级了！现在是 {level} 级，{rank}',
     rankRookie: '新手',
@@ -1105,6 +1115,55 @@
    */
   function awardOf(node) {
     return countNodes([node])
+  }
+
+  // ------------------------------------------------------ completion feel --
+  // The persisted numbers stay exactly as they are — one point per row, the
+  // same total the daily tally reads — so nothing here can be farmed and old
+  // documents need no migration. What changes is only how a completion is
+  // *announced*: a session combo while completions keep coming, a named
+  // milestone on the day's first finish and every fifth after it, and a
+  // different word for finishing a whole branch than for finishing a row.
+  // All of it is view state in the panel: it resets on relaunch, a restore
+  // breaks the combo, and slowing down past the window lets it lapse quietly
+  // rather than punishing a pause.
+
+  /** How close completions must land to count as one run. */
+  var COMBO_WINDOW_MS = 20000
+  /** The day's progress is named at its first finish and every fifth after. */
+  var TODAY_MILESTONE_EVERY = 5
+
+  /**
+   * The combo after one more completion. Pure, so the window rule lives in
+   * one place: inside the window the run grows, outside it a new run opens.
+   * @param {{count: number, lastAt: number} | null} combo
+   * @param {number} now
+   * @returns {{count: number, lastAt: number}}
+   */
+  function comboNext(combo, now) {
+    if (combo !== null && combo.count > 0 && now - combo.lastAt <= COMBO_WINDOW_MS) {
+      return { count: combo.count + 1, lastAt: now }
+    }
+    return { count: 1, lastAt: now }
+  }
+
+  /**
+   * The extra word a completion earns, if any. At most one: the day itself
+   * outranks the shape of the task (first finish, then every-fifth crossing),
+   * and finishing a whole branch only gets named when the day says nothing.
+   * @param {number} todayBefore rows already finished today
+   * @param {number} award rows this completion finishes
+   * @returns {{key: string, n?: number} | null}
+   */
+  function completionNote(todayBefore, award) {
+    var todayAfter = todayBefore + award
+    if (todayBefore === 0 && award > 0) return { key: 'todayFirst' }
+    // One branch can jump clean over a milestone (4 done, a box of 3 lands on
+    // 7): name the milestone that was crossed, not where it landed.
+    var crossed = Math.floor(todayAfter / TODAY_MILESTONE_EVERY) * TODAY_MILESTONE_EVERY
+    if (crossed > todayBefore) return { key: 'todayMilestone', n: crossed }
+    if (award > 1) return { key: 'wholeBranch' }
+    return null
   }
 
   /**
@@ -2874,6 +2933,9 @@
     var levelUp = levelUpState[0]
     var setLevelUp = levelUpState[1]
     var gainSeq = React.useRef(0)
+    // The running combo is view state, like the gain pop: it lives only in
+    // this panel session, and restoring a task breaks the run.
+    var comboRef = React.useRef({ count: 0, lastAt: 0 })
     // The statistics view is a place the panel can go, not a setting: it opens
     // over the list and folds away again, so the panel always comes back up on
     // the work instead of on a chart.
@@ -3220,23 +3282,32 @@
       setAddingUnder(function (current) { return current === id ? null : current })
       setEditingId(function (current) { return current === id ? null : current })
       var found = findNode(latest.current.tasks, id)
+      var note = null
       if (found !== null) {
+        var award = awardOf(found.node)
         var before = progressOf(latest.current.xp)
-        var after = progressOf(before.xp + awardOf(found.node))
+        var after = progressOf(before.xp + award)
+        comboRef.current = comboNext(comboRef.current, Date.now())
         gainSeq.current += 1
-        setGain({ seq: gainSeq.current, amount: awardOf(found.node) })
+        setGain({ seq: gainSeq.current, amount: award, combo: comboRef.current.count })
+        // The day's tally before this completion decides which extra word, if
+        // any, the toast gets — the same rows completeTask is about to credit.
+        var todayBefore = historyValue(latest.current.history)[dayKeyOf(new Date())] || 0
+        var named = completionNote(todayBefore, award)
+        if (named !== null) note = t(named.key, named.n === undefined ? undefined : { n: named.n })
         if (after.level > before.level) setLevelUp({ level: after.level, xp: after.xp })
       }
       commit(function (current) { return { ...current, ...completeTask(current, id) } })
       // Completing is not deleting, but a mis-tap should be just as undoable:
       // the row leaves the open list at once, and where it went is easy to
       // forget — the toast says out loud what happened and offers the way back.
-      if (found !== null) setRemoved({ kind: 'restore', id: id, title: found.node.title })
+      if (found !== null) setRemoved({ kind: 'restore', id: id, title: found.node.title, note: note })
       restoreFocus('card')
     }
 
     /** Undo a completion: the task is open again, so its experience comes back off. */
     var restore = function (id) {
+      comboRef.current = { count: 0, lastAt: 0 }
       commit(function (current) { return { ...current, ...restoreTask(current, id) } })
     }
 
@@ -3334,6 +3405,8 @@
         })
       } else if (removed.kind === 'restore') {
         var restoreId = removed.id
+        // Undoing a completion breaks the run the same way restoring does.
+        comboRef.current = { count: 0, lastAt: 0 }
         commit(function (current) { return { ...current, ...restoreTask(current, restoreId) } })
       } else {
         var entry = removed.entry
@@ -4046,10 +4119,16 @@
         ),
       )
     } else if (todayDone > 0) {
+      // One row short of the next named milestone is the only distance worth
+      // saying out loud; further from it, the line stays exactly as quiet as
+      // it was — encouragement, not a quest tracker.
+      var nearGoal = todayDone % TODAY_MILESTONE_EVERY === TODAY_MILESTONE_EVERY - 1
+        ? ' ' + t('todayNearGoal', { n: todayDone + 1 })
+        : ''
       nowStrip = h(
         'div',
         { key: 'now', className: 'dtl-now dtl-nowCalm' },
-        h('span', { className: 'dtl-nowCalmText' }, t('todayDoneCalm', { n: todayDone })),
+        h('span', { className: 'dtl-nowCalmText' }, t('todayDoneCalm', { n: todayDone }) + nearGoal),
       )
     }
 
@@ -4212,7 +4291,14 @@
         ? null
         : h(
             'div',
-            { className: 'dtl-xp', 'data-level': progress.level },
+            {
+              // While a gain pop is up the fill pulses once (adhd.css); the
+              // combo rides along as data so the run is readable without
+              // parsing the pop's text.
+              className: gain === null ? 'dtl-xp' : 'dtl-xp dtl-xpHot',
+              'data-level': progress.level,
+              'data-combo': gain === null ? comboRef.current.count : gain.combo,
+            },
             h(
               'span',
               { className: 'dtl-xpPlate', title: t('xpTitle', { xp: progress.xp }) },
@@ -4259,7 +4345,8 @@
                     // Keyed per completion, so the pop replays mid-streak.
                     'span',
                     { key: gain.seq, className: 'dtl-xpGain', 'aria-hidden': true },
-                    t('xpGain', { n: gain.amount }),
+                    t('xpGain', { n: gain.amount })
+                      + (gain.combo >= 2 ? ' ' + t('comboSuffix', { n: gain.combo }) : ''),
                   ),
             ),
           ),
@@ -4490,6 +4577,9 @@
                                 ? t('aiAdded', { n: removed.count, title: removed.title })
                               : removed.kind === 'restore'
                                 ? t('completedToast', { title: removed.title })
+                                  + (typeof removed.note === 'string' && removed.note !== ''
+                                    ? ' · ' + removed.note
+                                    : '')
                               : removed.kind === 'move'
                                 ? removed.targetTitle === null
                                   ? t('movedRoot', { title: removed.title })

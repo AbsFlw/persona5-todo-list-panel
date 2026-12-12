@@ -319,6 +319,24 @@
   100% { opacity: 0; transform: translateY(-10px); }
 }
 
+/* The fill swells once while its gain pop is up — the bar itself answering,
+ * not just the number beside it. One settle, no loop: the strip is marked
+ * hot only for the pop's own lifetime, then goes back to being a readout. */
+/* The base track clips its fill (xp.css); while hot the swell has to be
+ * allowed past the rail or there is nothing to see. */
+.dtl-xpHot .dtl-xpTrack { overflow: visible; }
+
+.dtl-xpHot .dtl-xpFill {
+  transform-origin: left center;
+  animation: dtl-xp-pulse-calm 0.45s ease-out;
+}
+
+@keyframes dtl-xp-pulse-calm {
+  0% { transform: scaleY(1); }
+  35% { transform: scaleY(1.55); }
+  100% { transform: scaleY(1); }
+}
+
 /* Level up: a small card under the header instead of a cover over the
  * list. It still stamps and retracts on its own; it just stops hiding
  * the list it is celebrating for two seconds. */
@@ -1137,5 +1155,6 @@
   .dtl-flash > .dtl-row { animation: none; }
   .dtl-checkOn { animation: none; }
   .dtl-xpGain { animation: none; opacity: 1; transform: none; }
+  .dtl-xpHot .dtl-xpFill { animation: none; }
   .dtl-nowComplete { transition: none; }
 }
