@@ -1,15 +1,15 @@
-/* Folded chip extras: the one in-progress task, named under the header.
+/* Folded chip extras: the in-progress tasks, named under the header.
  *
  * Loaded last (after dense.css) so it only overrides earlier layers.
  * Folding is what happens when attention leaves the panel, and the calm
- * design's whole point is that the one thing in hand stays visible without
- * opening anything: so while folded, the first task marked in progress
- * gets one quiet line under the badge — its tag, its title with the
- * ancestor path, and a "+N more" when more work is in flight. Pressing the
- * line unfolds the panel. With nothing in progress there is no line and
- * the chip is its old compact self.
+ * design's whole point is that the work in hand stays visible without
+ * opening anything: so while folded, up to two tasks marked in progress
+ * get one quiet line each under the badge — tag, title with the ancestor
+ * path — and anything beyond the two rides on the last line as a "+N
+ * more". Pressing a line unfolds the panel. With nothing in progress
+ * there are no lines and the chip is its old compact self.
  *
- * The card takes a known width while the line shows (420px, still well
+ * The card takes a known width while the lines show (420px, still well
  * under the expanded 548px): a shrink-to-fit chip would otherwise size
  * itself to the longest title's full text, and the line could never
  * ellipsize. 420px is also wide enough for the header row the chip
@@ -37,6 +37,10 @@
   cursor: pointer;
   transition: background 0.12s ease;
 }
+
+/* Two lines stack at one margin's distance: the first line's bottom
+ * margin is the gap, the second line's top margin would double it. */
+.dtl-foldDoing + .dtl-foldDoing { margin-top: 0; }
 
 .dtl-foldDoing:hover {
   background: var(--calm-accent-soft-hover);

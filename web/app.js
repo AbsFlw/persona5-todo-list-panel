@@ -29,6 +29,8 @@
   var SHADOW_PAD = 28
   /** Debounce before a document change is written. */
   var SAVE_DELAY = 300
+  /** How many in-progress tasks the folded chip names (the rest are counted). */
+  var FOLDED_DOING_LIMIT = 2
 
   var EN = {
     title: 'Todo List',
@@ -993,6 +995,33 @@
       }
     }
     return null
+  }
+
+  /**
+   * Up to `limit` tasks actually in hand, in tree order, with ancestor trails.
+   *
+   * Same leaf-only rule as findFirstDoing. The folded chip names at most
+   * FOLDED_DOING_LIMIT of them — enough to see both pieces of work in hand
+   * at a glance without the chip growing a list of its own; anything beyond
+   * the limit is reported as a count by the caller.
+   * @param {any[]} nodes
+   * @param {number} limit
+   * @param {object[]} [trail]
+   * @param {object[]} [out]
+   * @returns {{ node: object, trail: object[] }[]}
+   */
+  function collectDoings(nodes, limit, trail, out) {
+    var path = trail === undefined ? [] : trail
+    var found = out === undefined ? [] : out
+    for (var i = 0; i < nodes.length && found.length < limit; i += 1) {
+      var node = nodes[i]
+      if (node.children.length === 0) {
+        if (node.doing === true) found.push({ node: node, trail: path })
+      } else {
+        collectDoings(node.children, limit, path.concat(node), found)
+      }
+    }
+    return found
   }
 
   /**
@@ -4314,6 +4343,15 @@
         .map(function (node) { return node.title })
         .concat(focused.node.title)
         .join(' › ')
+    // The folded chip's doing lines: at most FOLDED_DOING_LIMIT in-progress
+    // tasks, tree order, each with its ancestor path like the strip's.
+    var foldedDoings = collectDoings(data.tasks, FOLDED_DOING_LIMIT)
+    var foldedPaths = foldedDoings.map(function (entry) {
+      return entry.trail
+        .map(function (node) { return node.title })
+        .concat(entry.node.title)
+        .join(' › ')
+    })
     // The flat shortlist, recomputed with the tree it points into: the
     // block-head toggle wears its size, so picking the next thing starts
     // from knowing how many things can actually be picked.
@@ -4383,7 +4421,7 @@
       // Folded with work in flight, the chip widens to a known measure so
       // the doing line below can ellipsize instead of stretching the card
       // to whatever its longest title wants (fold.css).
-      collapsed && focused !== null ? 'dtl-foldCard' : '',
+      collapsed && foldedDoings.length > 0 ? 'dtl-foldCard' : '',
       dragging ? 'dtl-dragging' : '',
       dragSource !== null ? 'dtl-taskDragging' : '',
     ].filter(Boolean).join(' ')
@@ -4530,30 +4568,40 @@
           ),
         ),
       ),
-      // Folded, the chip still names the one thing in hand — the first task
-      // marked in progress, path included, the same "now" the expanded
-      // panel's strip names. One line only: a long path ellipsizes (the
-      // tooltip carries it whole) and any further in-progress tasks are a
-      // quiet "+N more", not more rows. Pressing the line unfolds the
-      // panel, like the header's chevron does; with nothing in progress
-      // the chip stays exactly as small as it was.
-      collapsed && focused !== null
-        ? h(
-            'button',
-            {
-              type: 'button',
-              className: 'dtl-foldDoing',
-              title: focusedPath,
-              'aria-label': t('expand') + ': ' + focusedPath,
-              'aria-expanded': false,
-              onClick: function () { setPanelCollapsed(false) },
-            },
-            h('span', { className: 'dtl-foldDoingTag' }, t('doingNow')),
-            h('span', { className: 'dtl-foldDoingTitle' }, focusedPath),
-            doingCount > 1
-              ? h('span', { className: 'dtl-foldDoingMore' }, t('foldMore', { n: doingCount - 1 }))
-              : null,
-          )
+      // Folded, the chip still names the work in hand — up to
+      // FOLDED_DOING_LIMIT tasks marked in progress, paths included, the
+      // same "now" the expanded panel's strip names. One line each: a long
+      // path ellipsizes (the tooltip carries it whole) and any in-progress
+      // tasks beyond the limit ride on the last line as a quiet "+N more",
+      // not more rows. Pressing a line unfolds the panel, like the
+      // header's chevron does; with nothing in progress the chip stays
+      // exactly as small as it was.
+      collapsed && foldedDoings.length > 0
+        ? foldedDoings.map(function (foldedDoing, index) {
+            var foldedPath = foldedPaths[index]
+            var isLastFolded = index === foldedDoings.length - 1
+            return h(
+              'button',
+              {
+                key: foldedDoing.node.id,
+                type: 'button',
+                className: 'dtl-foldDoing',
+                title: foldedPath,
+                'aria-label': t('expand') + ': ' + foldedPath,
+                'aria-expanded': false,
+                onClick: function () { setPanelCollapsed(false) },
+              },
+              h('span', { className: 'dtl-foldDoingTag' }, t('doingNow')),
+              h('span', { className: 'dtl-foldDoingTitle' }, foldedPath),
+              isLastFolded && doingCount > foldedDoings.length
+                ? h(
+                    'span',
+                    { className: 'dtl-foldDoingMore' },
+                    t('foldMore', { n: doingCount - foldedDoings.length }),
+                  )
+                : null,
+            )
+          })
         : null,
       // The experience strip sits right under the header, outside the scrolling
       // list, so the answer to finishing something is always on screen.

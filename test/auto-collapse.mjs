@@ -8,10 +8,11 @@
  * sheet is open, because the text those hold lives in components that
  * unmounting would discard.
  *
- * While folded, the chip carries one extra line: the first task marked in
- * progress — path included for a deep leaf, ellipsized when long, with a
- * quiet count of any further in-progress tasks — and pressing the line
- * unfolds the panel again. With nothing in progress there is no line.
+ * While folded, the chip carries up to two extra lines: the first two
+ * tasks marked in progress — paths included for deep leaves, ellipsized
+ * when long, a quiet count of any further in-progress tasks on the last
+ * line — and pressing a line unfolds the panel again. With nothing in
+ * progress there are no lines.
  *
  * Serves web/ over HTTP, drives headless Chrome through the DevTools protocol,
  * and checks the DOM and the persisted document.
@@ -179,17 +180,17 @@ const page = {
       const card = document.querySelector('.dtl-card')
       const row = document.querySelector('.dtl-foldDoing')
       const title = row === null ? null : row.querySelector('.dtl-foldDoingTitle')
-      const more = row === null ? null : row.querySelector('.dtl-foldDoingMore')
       return {
         collapsed: card !== null && card.classList.contains('dtl-collapsed'),
         foldCard: card !== null && card.classList.contains('dtl-foldCard'),
         cardWidth: card === null ? null : Math.round(card.getBoundingClientRect().width),
         rows: document.querySelectorAll('.dtl-foldDoing').length,
+        titles: [...document.querySelectorAll('.dtl-foldDoingTitle')].map((el) => el.textContent),
         tag: row === null ? null : (row.querySelector('.dtl-foldDoingTag')?.textContent ?? null),
         title: title === null ? null : title.textContent,
         ellipsized: title === null ? null : title.scrollWidth > title.clientWidth + 1,
         tooltip: row === null ? null : row.getAttribute('title'),
-        more: more === null ? null : more.textContent,
+        more: document.querySelector('.dtl-foldDoingMore')?.textContent ?? null,
         count: document.querySelector('.dtl-headCount')?.textContent ?? null,
         level: document.querySelector('.dtl-headLevel')?.textContent ?? null,
         form: document.querySelector('.dtl-form') !== null,
@@ -280,9 +281,9 @@ const flow = {
       assertEqual(view.rows, 0, 'the doing line only shows while folded')
     })
 
-    // Folded with the first doing task buried in a subtree, and two more
-    // in flight behind it: the line shows the deep leaf with its path,
-    // counts the rest quietly instead of listing them.
+    // Folded with doing tasks buried in a subtree and a third one loose
+    // at the top level: two lines show the deep leaves with their paths,
+    // the third is counted quietly instead of listed.
     await page.load(documentWith([
       node('box', 'Box', {
         children: [
@@ -293,18 +294,39 @@ const flow = {
       node('solo', 'Solo', { doing: true }),
     ], { collapsed: true }))
 
-    await test('a deep doing task shows with its path, the rest as "+N more"', async () => {
+    await test('deep doing tasks show with their paths, a third as "+N more"', async () => {
       const view = await page.foldView()
-      assertEqual(view.rows, 1, 'one doing line, not one per task')
-      assertEqual(view.title, 'Box › Box lid', 'the first doing task, path included')
+      assertEqual(view.rows, 2, 'two doing lines, never more')
+      assertEqual(view.titles, ['Box › Box lid', 'Box › Box tape'], 'the first two doing tasks, paths included')
+      assertEqual(view.title, 'Box › Box lid', 'the first line is the first doing task')
       assertEqual(view.tooltip, 'Box › Box lid', 'the tooltip carries the whole path')
-      assertEqual(view.more, '还有 2 件', 'the other two in-progress tasks, counted')
+      assertEqual(view.more, '还有 1 件', 'the third in-progress task, counted')
       await page.screenshot('fold-doing-deep.png')
     })
 
     await test('the chevron still unfolds a folded chip', async () => {
       await page.click('[aria-label="展开"]')
       await page.waitState((s) => s.collapsed === false, 'unfolded by chevron')
+      assertEqual((await page.foldView()).collapsed, false, 'the card unfolded')
+    })
+
+    // Exactly at the limit: two doing tasks, two lines, nothing counted.
+    await page.load(documentWith([
+      node('a', 'Alpha', { doing: true }),
+      node('b', 'Beta', { doing: true }),
+      node('c', 'Gamma'),
+    ], { collapsed: true }))
+
+    await test('exactly two doing tasks fill both lines with no "+N more"', async () => {
+      const view = await page.foldView()
+      assertEqual(view.rows, 2, 'two doing lines')
+      assertEqual(view.titles, ['Alpha', 'Beta'], 'both doing tasks named, tree order')
+      assertEqual(view.more, null, 'nothing beyond the limit to count')
+    })
+
+    await test('pressing the second doing line unfolds too', async () => {
+      await page.click('.dtl-foldDoing:nth-of-type(2), .dtl-foldDoing:last-of-type')
+      await page.waitState((s) => s.collapsed === false, 'unfolded by the second line')
       assertEqual((await page.foldView()).collapsed, false, 'the card unfolded')
     })
 
